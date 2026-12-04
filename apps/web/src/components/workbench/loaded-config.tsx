@@ -69,7 +69,6 @@ export function LoadedConfig({ session }: { session: Session }) {
   );
   const live = mcpStatusSupported(provider) ? session.mcpServers : null;
   const d = loaded.data;
-  const project = session.projectId ?? "global";
   // The provider reports the hooks that ran, so each run shows in the transcript.
   const hookRuns = provider?.capabilities.hookRuns === true;
   return (
@@ -78,13 +77,19 @@ export function LoadedConfig({ session }: { session: Session }) {
         <h3 className="text-2xs font-medium tracking-wider text-muted-foreground uppercase">
           {t("workbench.loaded.title")}
         </h3>
-        <Link
-          to="/agents"
-          search={{ tab: "memory", project }}
-          className="text-3xs text-muted-foreground hover:text-foreground"
-        >
-          {t("workbench.loaded.editConfig")}
-        </Link>
+        {session.projectId ? (
+          <Link
+            to="/projects/$projectId/memory"
+            params={{ projectId: session.projectId }}
+            className="text-3xs text-muted-foreground hover:text-foreground"
+          >
+            {t("workbench.loaded.editConfig")}
+          </Link>
+        ) : (
+          <Link to="/memory" className="text-3xs text-muted-foreground hover:text-foreground">
+            {t("workbench.loaded.editConfig")}
+          </Link>
+        )}
       </div>
       {loaded.error && (
         <p className="text-2xs text-status-failed">{(loaded.error as Error).message}</p>
