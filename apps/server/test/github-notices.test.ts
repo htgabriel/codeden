@@ -20,6 +20,40 @@ afterEach(() => env.close());
 const session = (id: string) => env.repo.find(id)?.session;
 
 describe("GitHub notices for the PM (§8.2)", () => {
+  it("wakes the PM once per Factory PR head and blocker, not for incidental changes", async () => {
+    const owned = env.addSession({ branch: "codeden/repair", startedBy: FACTORY_STARTER });
+    env.gh.addPr("codeden/repair");
+    env.gh.addPr("feature/human");
+    await env.service.syncNow(P);
+    const mark = env.events.length;
+    for (const number of [1, 2]) {
+      env.gh.touch(number, (issue) => {
+        if (issue.pr) issue.pr.mergeable = "CONFLICTING";
+      });
+    }
+    await env.service.syncNow(P);
+    const events = env.events.slice(mark);
+    const notices = deriveGithubNotices(events, session).filter(({ notice }) =>
+      notice.id.startsWith("pr.merge_blocked:"),
+    );
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      wake: true,
+      notice: { target: "pm", projectId: P, sessionId: owned.id, title: "Merge blocked on PR #1" },
+    });
+    expect(
+      deriveGithubNotices(events, session)
+        .filter(({ notice }) => notice.id.startsWith("pr.merge_blocked:"))
+        .map(({ notice }) => notice.id),
+    ).toEqual(notices.map(({ notice }) => notice.id));
+    const incidental = events
+      .filter((event) => event.type === "pr.updated")
+      .map((event) => ({
+        ...event,
+        payload: { ...(event.payload as object), changes: ["details"] },
+      }));
+    expect(deriveGithubNotices(incidental, session)).toEqual([]);
+  });
   it("turns GitHub sync events into typed notices that wake the PM", async () => {
     const owned = env.addSession({ branch: "codeden/task-1", startedBy: { kind: "pm" } });
     env.gh.addPr("codeden/task-1");

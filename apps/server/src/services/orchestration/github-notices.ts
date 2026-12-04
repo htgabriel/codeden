@@ -6,12 +6,15 @@ import type {
   RawEventEnvelope,
   Session,
 } from "@codeden/contracts";
+import { isFactorySession } from "../factory/starter";
 import { isTrustedReviewEvent, type TrustedAuthors } from "../github/review-trust";
+import { mergeBlocker, mergeBlockerNotice } from "./merge-blocker-notice";
 import { type DerivedNotice, prOpenedNoticeId, wakesPm } from "./notices";
 
 /** GitHub domain events that become PM notices (§8.2 step 4, §9). */
 export const GITHUB_NOTICE_EVENTS = new Set([
   "pr.opened",
+  "pr.updated",
   "pr.checks_failed",
   "pr.checks_passed",
   "pr.merged",
@@ -79,6 +82,21 @@ export function deriveGithubNotices(
     const common = { projectId: pr.projectId, target: "pm" as const, sessionId: pr.sessionId };
     const head = pr.headSha ?? pr.updatedAt;
     switch (e.type) {
+      case "pr.updated": {
+        if (!owner || !isFactorySession(owner)) break;
+        const changes = (e.payload as { changes?: string[] }).changes ?? [];
+        const blocker = mergeBlocker(pr);
+        const isNewConflict = blocker === "conflict" && changes.includes("mergeable");
+        const needsReview =
+          blocker === "review" &&
+          changes.includes("reviewDecision") &&
+          pr.checks.state === "success" &&
+          !pr.requestedReviewers?.length;
+        if (blocker && (isNewConflict || needsReview)) {
+          out.push({ wake: true, notice: mergeBlockerNotice(pr, blocker) });
+        }
+        break;
+      }
       case "pr.opened":
         out.push({
           wake: ownerWakes ?? true,
