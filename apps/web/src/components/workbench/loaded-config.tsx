@@ -69,6 +69,7 @@ export function LoadedConfig({ session }: { session: Session }) {
   );
   const live = mcpStatusSupported(provider) ? session.mcpServers : null;
   const d = loaded.data;
+  const project = session.projectId ?? "global";
   // The provider reports the hooks that ran, so each run shows in the transcript.
   const hookRuns = provider?.capabilities.hookRuns === true;
   return (

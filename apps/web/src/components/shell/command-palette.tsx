@@ -348,7 +348,7 @@ export function CommandPalette() {
             />
             <Row
               icon={<Brain />}
-              label={t("sidebar.memory")}
+              label={t("pages.agents.tabs.memory")}
               hint={
                 memoryProject
                   ? `${memoryProject.name}: AGENTS.md, CLAUDE.md…`
