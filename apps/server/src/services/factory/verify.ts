@@ -14,7 +14,7 @@ import { handleFailure } from "./failures";
 import type { FactoryPr, PrEvidence } from "./github-port";
 import { inheritedCi } from "./inherited-ci";
 import { stopBeforeAgentTurn } from "./item-budget";
-import { prDecidedOutside, readyForYou } from "./merge";
+import { formalReviewBlocker, prDecidedOutside, readyForYou } from "./merge";
 import { escalate, failItem, runAudit } from "./outcomes";
 import { changedPaths, isUiFile, withVisionFile } from "./policy";
 import { decidedPr } from "./pr-gone";
@@ -123,7 +123,8 @@ export async function advanceVerifying(
   }
   const evidence = await gatherEvidence(ctx, project, item, pr, headKey);
   // An exact revert's automated check stands in for the agent review (`revert.ts`).
-  const checked = await checkRevert(ctx, project, item, pr);
+  const formal = ctx.github.formalReviewRequired?.(project.id) === true;
+  const checked = formal ? item : await checkRevert(ctx, project, item, pr);
   if (!checked) return loop;
   item = checked;
   // CI gets its time from when this head first appeared, not from when verification began. An
@@ -131,7 +132,7 @@ export async function advanceVerifying(
   const at = now.toISOString();
   const nudgesFor = (n: FactoryItem["nudges"], review: ReviewVerdict | null) => {
     const tracked = settleConflict(trackHead(n, pr, at).nudges, pr, Boolean(review));
-    return settleApproval(n, tracked, pr, review, at);
+    return settleApproval(n, tracked, formal ? { ...pr, diffKey: null } : pr, review, at);
   };
   const head = trackHead(item.nudges, pr, at);
   const settled = { nudges: nudgesFor(item.nudges, item.review) };
@@ -139,6 +140,7 @@ export async function advanceVerifying(
   const ciInherited = await inheritedCi(ctx, project, item, pr);
   const { checks, outcome } = evaluateChecks({
     pr,
+    formalReview: formal,
     issueTitle: item.issue?.title ?? item.title,
     review: item.review,
     approvedHead: verdictHead(settled),
@@ -167,6 +169,19 @@ export async function advanceVerifying(
 
   if (outcome === "escalate") return escalate(ctx, loop, current, checks);
   if (outcome === "fail") {
+    if (
+      formal &&
+      current.review &&
+      current.review.verdict !== "approve" &&
+      current.reviewerSessionId &&
+      verdictHead(current) === pr.headSha
+    ) {
+      const blocker = await formalReviewBlocker(ctx, project, current, pr, false);
+      if (blocker) {
+        ctx.store.updateItem(current.id, (i) => ({ ...i, note: blocker }), { touch: false });
+        return loop;
+      }
+    }
     return handleFailure(ctx, project, loop, current, conflicting ? baseBranchOf(project) : null);
   }
   if (outcome === "pending") {
@@ -198,7 +213,10 @@ export async function advanceVerifying(
   // Every check passed: the merge queue merges it in its turn, or a person does.
   if (!mayAutoMerge(current, project.factoryLimits) || !isFactoryMode(project.autonomyMode)) {
     current = leaveQueue(ctx, current);
-    await readyForYou(ctx, project, current);
+    const blocker = await formalReviewBlocker(ctx, project, current, pr, true);
+    if (blocker)
+      ctx.store.updateItem(current.id, (i) => ({ ...i, note: blocker }), { touch: false });
+    else await readyForYou(ctx, project, current);
     return loop;
   }
   joinQueue(ctx, current);

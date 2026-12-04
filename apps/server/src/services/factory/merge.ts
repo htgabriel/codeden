@@ -1,5 +1,6 @@
 import type { FactoryItem, FactoryLoop, GitHubPrRef, MergePath, Project } from "@codeden/contracts";
 import { errorMessage, ServiceError } from "../errors";
+import { verdictHead } from "./approval";
 import { type FactoryContext, factoryNotice, raiseInbox } from "./context";
 import { followUpsAtMerge } from "./follow-ups";
 import type { FactoryPr } from "./github-port";
@@ -193,6 +194,7 @@ export interface MergeFailed {
   failed: string;
   refusal: boolean;
   settling: boolean;
+  reviewPending?: boolean;
 }
 
 /**
@@ -208,6 +210,10 @@ export async function autoMerge(
   checks: FactoryItem["checks"],
   how: { path: MergePath; note?: string },
 ): Promise<FactoryLoop | MergeFailed> {
+  const pendingReview = await formalReviewBlocker(ctx, project, current, pr, true);
+  if (pendingReview) {
+    return { failed: pendingReview, refusal: false, settling: false, reviewPending: true };
+  }
   const title = `${current.title} (#${pr.ref.number})`;
   const res = await ctx.github
     .merge(project.id, pr.ref.number, { sha: pr.headSha, title })
@@ -273,4 +279,34 @@ export async function autoMerge(
     wake: false,
   });
   return { ...loop, mergesToday: loop.mergesToday + 1, consecutiveFailures: 0 };
+}
+
+/** Missing publication is not a merge refusal. Only this PR waits; no new agent turn is spent. */
+export async function formalReviewBlocker(
+  ctx: FactoryContext,
+  project: Project,
+  item: FactoryItem,
+  pr: FactoryPr,
+  requireGreen: boolean,
+): Promise<string | null> {
+  if (!ctx.github.formalReviewRequired?.(project.id)) return null;
+  if (requireGreen && pr.checks !== "success") return "Waiting for green CI on the reviewed commit";
+  if (
+    !item.review ||
+    !item.reviewerSessionId ||
+    !pr.headSha ||
+    verdictHead(item) !== pr.headSha ||
+    !ctx.github.confirmFormalReview ||
+    (requireGreen && item.review.verdict !== "approve")
+  )
+    return "Waiting for an independent GitHub review for this exact commit";
+  if (item.trust !== "trusted") return "Untrusted work needs a human to publish its GitHub review";
+  try {
+    await ctx.github.confirmFormalReview(project.id, pr.ref.number, pr.headSha, item.review);
+    return null;
+  } catch (error) {
+    const status = error && typeof error === "object" && "status" in error ? error.status : null;
+    const reason = status ? `GitHub HTTP ${String(status)}` : errorMessage(error);
+    return `GitHub review pending: ${reason}`;
+  }
 }

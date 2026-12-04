@@ -21,6 +21,7 @@ import {
   type TriageIssueRequest,
   type TriageIssueResult,
 } from "@codeden/contracts";
+import { Octokit } from "@octokit/rest";
 import type { Db } from "../../db/client";
 import type { EventStore } from "../../events/store";
 import type { ArtifactService } from "../artifacts";
@@ -78,6 +79,17 @@ export interface GithubServiceDeps extends RunnerDeps {
  * token; list reads never fail for those reasons (they return the projection and the state).
  */
 export class GithubService {
+  /** Never forwarded to a runner or an agent: this client is only for publishing reviews. */
+  async reviewerOctokit(): Promise<Octokit> {
+    const auth = (await this.deps.secrets.get("github.reviewerToken"))?.trim();
+    if (!auth) throw new Error("Configure the dedicated GitHub reviewer credential in CodeDen");
+    return new Octokit({
+      auth,
+      baseUrl: this.deps.baseUrl,
+      request: { ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}), timeout: 10_000 },
+    });
+  }
+
   readonly auth: GithubAuth;
   readonly client: GithubClient;
   readonly data: GithubStore;

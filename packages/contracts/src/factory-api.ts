@@ -124,6 +124,20 @@ export function truncateReviewSummary(summary: string): string {
 export const ReviewVerdict = z.object({
   verdict: z.enum(["approve", "request_changes", "reject"]),
   summary: z.string().min(1).max(REVIEW_SUMMARY_MAX),
+  inlineComments: z
+    .array(
+      z.object({
+        path: z.string().min(1).max(1024),
+        line: z.number().int().positive(),
+        side: z.enum(["LEFT", "RIGHT"]).default("RIGHT"),
+        body: z.string().min(1).max(4000),
+      }),
+    )
+    .max(20)
+    .optional()
+    .describe(
+      "Inline findings: use a changed diff file path, line, LEFT (old) or RIGHT (new), and comment body. Omit if there are no inline findings.",
+    ),
   /** One entry per acceptance criterion. */
   criteria: z
     .array(z.object({ criterion: z.string(), met: z.boolean(), note: z.string().optional() }))
