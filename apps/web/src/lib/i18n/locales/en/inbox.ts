@@ -13,7 +13,7 @@ export const inbox = {
       question: "Questions",
       spec_approval: "Specs to approve",
       setup_change: "Setup changes",
-      pr_review: "Pull requests ready",
+      pr_review: "Pull requests",
       spot_check: "Spot-checks",
       run_failed: "Failed runs",
       cleanup_failed: "Worktrees not removed",
@@ -68,6 +68,20 @@ export const inbox = {
     openWorkItem: "Open the work item",
   },
   actions: {
+    mergeAvailable: "GitHub allows merging this version. Review the evidence before merging.",
+    checkingMerge: "Checking whether GitHub allows this merge.",
+    mergeStatusUnavailable:
+      "Could not check merge status. Open the PR on GitHub to see what is blocking it.",
+    prNotOpen: "This PR is not open for merging.",
+    fixConflicts: "Merge blocked: resolve the conflicts and push the updated branch.",
+    fixReview: "Merge blocked: address the requested changes, then ask for another review.",
+    awaitReview:
+      "Merge blocked: GitHub is waiting for an approving review on this PR. A green CI does not replace review.",
+    fixChecks: "Merge blocked: check the failing CI runs on GitHub.",
+    awaitChecks: "Merge on hold: wait for CI to finish.",
+    updateBase: "Merge blocked: update this branch with the base branch and rerun CI.",
+    repoRules:
+      "Merge blocked by GitHub. Open the PR there to see the repository rule that still needs attention.",
     files: "{{count}} files",
     mergeConflicts: "Merge conflicts",
     updateFailed: "Couldn't update the item",

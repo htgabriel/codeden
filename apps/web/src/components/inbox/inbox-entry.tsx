@@ -133,8 +133,17 @@ export function InboxEntry({ item, focused = false }: { item: InboxItem; focused
         <FactoryInboxCard item={item} />
       ) : (
         <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <h3 className="text-[14px] font-medium">{item.title}</h3>
+          <h3 className="text-[14px] font-medium">
+            {item.kind === "pr_review"
+              ? item.title.replace(/^Ready (?:for review|to merge): /, "")
+              : item.title}
+          </h3>
           {item.body &&
+            !(
+              item.kind === "pr_review" &&
+              item.id.startsWith("inbox:factory-ready:") &&
+              !resolved
+            ) &&
             // Changed setup commands come as a code block to read before allowing them; other
             // bodies keep their line breaks (a changed automation's diff, a PM's change list).
             (item.kind === "setup_change" ? (

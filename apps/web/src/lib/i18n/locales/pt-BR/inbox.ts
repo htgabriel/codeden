@@ -16,7 +16,7 @@ export const inboxBR: Catalog<typeof inbox> = {
       question: "Perguntas",
       spec_approval: "Especificações para aprovar",
       setup_change: "Mudanças de setup",
-      pr_review: "Pull requests prontos",
+      pr_review: "Pull requests",
       spot_check: "Verificações por amostragem",
       run_failed: "Execuções com falha",
       cleanup_failed: "Worktrees não removidas",
@@ -72,6 +72,21 @@ export const inboxBR: Catalog<typeof inbox> = {
     openWorkItem: "Abrir o item de trabalho",
   },
   actions: {
+    mergeAvailable:
+      "O GitHub permite o merge desta versão. Confira as evidências antes de mesclar.",
+    checkingMerge: "Conferindo se o GitHub permite o merge.",
+    mergeStatusUnavailable:
+      "Não foi possível conferir o status. Abra o PR no GitHub para conferir o bloqueio.",
+    prNotOpen: "Este PR não está aberto para merge.",
+    fixConflicts: "Merge bloqueado: resolva os conflitos e envie a branch atualizada.",
+    fixReview: "Merge bloqueado: corrija o que foi pedido e solicite outra revisão.",
+    awaitReview:
+      "Merge bloqueado: falta uma aprovação formal neste PR no GitHub. CI verde não substitui a revisão.",
+    fixChecks: "Merge bloqueado: abra o PR no GitHub para conferir as falhas no CI.",
+    awaitChecks: "Merge em espera: aguarde o CI terminar.",
+    updateBase: "Merge bloqueado: atualize o PR com a branch base e rode o CI novamente.",
+    repoRules:
+      "O GitHub bloqueou o merge. Abra o PR para ver qual regra do repositório ainda precisa ser atendida.",
     files: "{{count}} arquivos",
     mergeConflicts: "Conflitos de merge",
     updateFailed: "Não foi possível atualizar o item",

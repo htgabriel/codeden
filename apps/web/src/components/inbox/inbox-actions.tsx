@@ -1,4 +1,4 @@
-import { githubPrId, type InboxItem } from "@codeden/contracts";
+import { type GithubPrDetails, githubPrId, type InboxItem } from "@codeden/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ExternalLink, Eye, GitMerge, GitPullRequest, Play, RotateCcw } from "lucide-react";
@@ -15,26 +15,53 @@ import { RunFailedActions } from "./run-failed-actions";
 const prIdOf = (item: InboxItem) =>
   item.projectId && item.pr ? githubPrId(item.projectId, item.pr.number) : null;
 
-/** Live checks and review state of a `pr_review` item's PR. */
-export function PrReviewStatus({ item }: { item: InboxItem }) {
-  const { t } = useTranslation();
+export function inboxMergeBlocker(pr: GithubPrDetails | undefined) {
+  if (!pr) return "checkingMerge";
+  if (pr.state !== "open") return "prNotOpen";
+  if (pr.mergeable === "conflicting" || pr.mergeState === "dirty") return "fixConflicts";
+  if (pr.reviewDecision === "changes_requested") return "fixReview";
+  if (pr.reviewDecision === "review_required") return "awaitReview";
+  if (pr.checks.state === "failure" || pr.mergeState === "unstable") return "fixChecks";
+  if (pr.checks.state === "pending") return "awaitChecks";
+  if (pr.mergeState === "behind") return "updateBase";
+  if (pr.mergeState === "blocked") return "repoRules";
+  if (!pr.headSha || (pr.mergeState !== "clean" && pr.mergeState !== "has_hooks"))
+    return "checkingMerge";
+  return null;
+}
+
+function useInboxPr(item: InboxItem) {
   const client = useClient();
   const prId = prIdOf(item);
-  const { data } = useQuery({
+  return useQuery({
     queryKey: ["github", "pr", prId],
     queryFn: () => client.github.pr(prId ?? ""),
-    enabled: Boolean(prId),
+    enabled: Boolean(prId) && item.status === "open",
+    refetchInterval: 30_000,
   });
-  if (!data) return null;
+}
+
+/** Live checks and review state of a PR in the Inbox. */
+export function PrReviewStatus({ item }: { item: InboxItem }) {
+  const { t } = useTranslation();
+  const { data, isError } = useInboxPr(item);
+  const blocker = isError ? "mergeStatusUnavailable" : inboxMergeBlocker(data);
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
-      <ChecksBadge checks={data.checks} />
-      <ReviewDecisionBadge decision={data.reviewDecision} />
-      <span className="text-diff-add">+{data.additions}</span>
-      <span className="text-diff-del">−{data.deletions}</span>
-      <span>{t("inbox.actions.files", { count: data.files.length })}</span>
-      {data.mergeable === "conflicting" && (
-        <span className="text-status-failed">{t("inbox.actions.mergeConflicts")}</span>
+    <div className="mt-2 space-y-2">
+      <p className="text-[13px] text-muted-foreground" data-testid="inbox-merge-status">
+        {t(`inbox.actions.${blocker ?? "mergeAvailable"}`)}
+      </p>
+      {data && (
+        <div className="flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
+          <ChecksBadge checks={data.checks} />
+          <ReviewDecisionBadge decision={data.reviewDecision} />
+          <span className="text-diff-add">+{data.additions}</span>
+          <span className="text-diff-del">−{data.deletions}</span>
+          <span>{t("inbox.actions.files", { count: data.files.length })}</span>
+          {data.mergeable === "conflicting" && (
+            <span className="text-status-failed">{t("inbox.actions.mergeConflicts")}</span>
+          )}
+        </div>
       )}
     </div>
   );
@@ -45,6 +72,8 @@ export function InboxActions({ item }: { item: InboxItem }) {
   const { t } = useTranslation();
   const client = useClient();
   const queryClient = useQueryClient();
+  const prStatus = useInboxPr(item);
+  const canMerge = !prStatus.isError && inboxMergeBlocker(prStatus.data) === null;
   const navigate = useNavigate();
   const openTab = useLayoutStore((s) => s.openRightTab);
   const fail = (e: Error) =>
@@ -64,11 +93,16 @@ export function InboxActions({ item }: { item: InboxItem }) {
     mutationFn: async () => {
       const prId = prIdOf(item);
       if (!prId) throw new Error(t("inbox.actions.noPr"));
-      const res = await client.github.merge(prId, { method: "squash" });
+      const pr = prStatus.data;
+      if (!canMerge || !pr?.headSha) throw new Error(t("inbox.actions.checkingMerge"));
+      const res = await client.github.merge(prId, { method: "squash", sha: pr.headSha });
       if (!res.merged) throw new Error(t("inbox.actions.notMerged"));
       return res;
     },
-    onError: (e) => toast.error(t("inbox.actions.mergeFailed"), { description: e.message }),
+    onError: (e) => {
+      toast.error(t("inbox.actions.mergeFailed"), { description: e.message });
+      void queryClient.invalidateQueries({ queryKey: ["github", "pr", prIdOf(item)] });
+    },
     onSuccess: () => {
       toast.success(t("inbox.actions.merged", { number: item.pr?.number ?? "" }));
       void queryClient.invalidateQueries({ queryKey: ["github"] });
@@ -129,7 +163,7 @@ export function InboxActions({ item }: { item: InboxItem }) {
       };
       return (
         <>
-          <Button size="sm" onClick={() => merge.mutate()} disabled={busy || !prIdOf(item)}>
+          <Button size="sm" onClick={() => merge.mutate()} disabled={busy || !canMerge}>
             <GitMerge /> {merge.isPending ? t("inbox.actions.merging") : t("inbox.actions.merge")}
           </Button>
           <Button size="sm" variant="outline" onClick={openPr}>
