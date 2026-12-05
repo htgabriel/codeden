@@ -185,6 +185,27 @@ export async function advanceVerifying(
     return handleFailure(ctx, project, loop, current, conflicting ? baseBranchOf(project) : null);
   }
   if (outcome === "pending") {
+    // A finished review is useful on GitHub before CI finishes. Publish only when
+    // CI is the sole remaining check; the merge path still requires green CI.
+    if (
+      formal &&
+      !conflicting &&
+      current.review?.verdict === "approve" &&
+      checks.some((check) => check.name === "ci" && check.state === "pending") &&
+      checks.every((check) => check.name === "ci" || check.state !== "pending") &&
+      current.nudges.formal_review_published_head !== pr.headSha
+    ) {
+      const blocker = await formalReviewBlocker(ctx, project, current, pr, false);
+      if (blocker)
+        ctx.store.updateItem(current.id, (i) => ({ ...i, note: blocker }), { touch: false });
+      else
+        ctx.store.updateItem(current.id, (i) => ({
+          ...i,
+          note: "GitHub review published; waiting for CI",
+          nudges: { ...i.nudges, formal_review_published_head: pr.headSha ?? "" },
+        }));
+      return loop;
+    }
     // Merge conflicts (another merge came first): the PR's agent rebases, then CI runs again.
     // A review in progress still counts; a new one waits for the rebased head.
     if (conflicting) {

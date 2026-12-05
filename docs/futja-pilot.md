@@ -21,8 +21,8 @@ the builder's GitHub credential. This credential does not need Contents: write.
 The GitHub account needs the repository access required by the branch rules.
 
 An opted-in trusted PR waits for an independent verdict for its current commit.
-As part of the merge attempt, the server publishes and confirms approval on GitHub
-as the configured reviewer. Request changes is published before the revision round.
+When only CI remains, the server may publish approval on GitHub as the configured
+reviewer. The merge attempt still requires green CI and confirms the review again. Request changes is published before the revision round.
 If GitHub rejects the review or it cannot be confirmed, no merge request is made and
 the merge retry budget is untouched. Content or SHA updates need the current review;
 the existing merge call still carries the expected SHA and GitHub rules still apply.

@@ -41,3 +41,41 @@ it("continues to merge the PR behind a failed publication, without rerunning its
   expect(item(first.id).reviewerSessionId).toBe(reviewer);
   expect(item(first.id).review?.verdict).toBe("approve");
 });
+
+it("publishes an approval while only CI is pending, without advancing to merge", async () => {
+  env = createFactoryEnv();
+  const confirm = vi.fn().mockResolvedValue(undefined);
+  Object.assign(env.gh, { formalReviewRequired: () => true, confirmFormalReview: confirm });
+  await enable();
+  const { id, pr } = await verifying("pending");
+  review(id);
+  await tick();
+  expect(confirm).toHaveBeenCalledWith(
+    env.project.id,
+    pr.ref.number,
+    pr.headSha,
+    expect.objectContaining({ verdict: "approve" }),
+  );
+  expect(item(id).note).toBe("GitHub review published; waiting for CI");
+  expect(env.gh.merges).toEqual([]);
+  await tick();
+  expect(confirm).toHaveBeenCalledTimes(1);
+});
+
+it("does not publish approval while a non-CI gate is failing", async () => {
+  env = createFactoryEnv();
+  const confirm = vi.fn().mockResolvedValue(undefined);
+  Object.assign(env.gh, { formalReviewRequired: () => true, confirmFormalReview: confirm });
+  await enable();
+  const { id } = await verifying("pending");
+  review(id, {
+    verdict: "approve",
+    summary: "The implementation is correct but tests are inadequate",
+    vision: { aligned: true },
+    tests: { adequate: false },
+    security: { concerns: [] },
+  });
+  await tick();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(env.gh.merges).toEqual([]);
+});
