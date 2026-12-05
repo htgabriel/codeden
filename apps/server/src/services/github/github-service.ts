@@ -144,6 +144,7 @@ export class GithubService {
         }
       });
     });
+    this.reviewInbox.reconcileLegacyDuplicates();
     if (opts.sync !== false) this.sync.start();
   }
 

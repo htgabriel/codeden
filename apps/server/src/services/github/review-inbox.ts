@@ -17,11 +17,23 @@ export function readyForReview(pr: GithubPr): boolean {
  * The user's PR review queue (§11.1): when a PR owned by a CodeDen session is ready for review,
  * a `pr_review` inbox item asks the user to look at it. The item is raised once per PR and is
  * resolved on its own when the PR is merged or closed. A factory session's PR is the factory's
- * to review and merge (it raises its own item when a person has to), so it notifies as factory
- * activity.
+ * to review and merge; the factory raises its own item when a person has to act.
  */
 export class PrReviewInbox {
   constructor(private readonly deps: { inbox: InboxService; repo: SessionRepo }) {}
+
+  /** Resolve old non-actionable duplicates only when the matching PR has a Factory merge card. */
+  reconcileLegacyDuplicates(): void {
+    for (const ready of this.deps.inbox.list()) {
+      if (!ready.id.startsWith("inbox:factory-ready:") || !ready.projectId || !ready.pr) continue;
+      const legacy = this.deps.inbox.find(prReviewInboxId(ready.projectId, ready.pr.number));
+      if (legacy?.status === "open" && legacy.notify === "factory") {
+        this.deps.inbox.close(legacy, "resolved", {
+          reason: "Superseded by the Factory merge decision",
+        });
+      }
+    }
+  }
 
   onEvents(events: RawEventEnvelope[]): void {
     for (const e of events) {
@@ -44,13 +56,14 @@ export class PrReviewInbox {
     }
     if (existing || !readyForReview(pr)) return;
     const session = pr.sessionId ? this.deps.repo.find(pr.sessionId)?.session : undefined;
+    if (session && isFactorySession(session)) return;
     const now = new Date().toISOString();
     const item: InboxItem = {
       id,
       kind: "pr_review",
       status: "open",
       priority: "normal",
-      notify: session && isFactorySession(session) ? "factory" : "needs_you",
+      notify: "needs_you",
       title: `Ready for review: PR #${pr.number} ${pr.title}`,
       body: session ? (session.title ?? session.purpose) : null,
       projectId: pr.projectId,

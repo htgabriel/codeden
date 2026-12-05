@@ -1,5 +1,6 @@
-import type { Project } from "@codeden/contracts";
+import type { InboxItem, Project } from "@codeden/contracts";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { FACTORY_STARTER } from "../src/services/factory/starter";
 import { GithubRateLimitError } from "../src/services/github/client";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
 
@@ -167,6 +168,69 @@ describe("github sync", () => {
       sessionId: session.id,
       status: "open",
     });
+  });
+
+  it("links Factory PRs without raising the generic review inbox item", async () => {
+    const session = env.addSession({ branch: "codeden/factory", startedBy: FACTORY_STARTER });
+    env.gh.addPr("codeden/factory");
+    env.service.start({ sync: false });
+    await env.service.syncNow(P);
+
+    for (let i = 0; i < 50 && !env.repo.get(session.id).pr; i++) await waitTick();
+    expect(env.repo.get(session.id).pr).toMatchObject({ number: 1, state: "open" });
+    expect(env.inbox.find(`inbox:pr_review:${P}:1`)).toBeUndefined();
+  });
+
+  it("retires only the legacy duplicate of an active Factory merge decision at startup", () => {
+    const session = env.addSession({ startedBy: FACTORY_STARTER });
+    const now = new Date().toISOString();
+    const ready: InboxItem = {
+      id: "inbox:factory-ready:factory-1",
+      kind: "pr_review",
+      status: "open",
+      priority: "normal",
+      notify: "needs_you",
+      title: "Ready to merge",
+      body: null,
+      projectId: P,
+      sessionId: session.id,
+      threadId: null,
+      itemId: null,
+      requestId: null,
+      issue: null,
+      pr: { number: 1, url: "https://github.com/acme/widgets/pull/1", state: "open" },
+      automationRunId: null,
+      createdAt: now,
+      updatedAt: now,
+      resolvedAt: null,
+      resolution: null,
+    };
+    const legacy = {
+      ...ready,
+      id: `inbox:pr_review:${P}:1`,
+      notify: "factory" as const,
+      title: "Ready for review",
+    };
+    const blocker = { ...ready, id: "inbox:factory-stuck:factory-1", title: "Merge blocked" };
+    const unrelated = {
+      ...legacy,
+      id: "inbox:pr_review:other:1",
+      projectId: "other",
+    };
+    for (const n of [ready, legacy, blocker, unrelated]) env.inbox.put(n);
+
+    env.service.start({ sync: false });
+
+    expect(env.inbox.find(legacy.id)).toMatchObject({
+      status: "resolved",
+      resolution: { reason: "Superseded by the Factory merge decision" },
+    });
+    expect(
+      env.inbox
+        .list()
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([ready.id, unrelated.id, blocker.id].sort());
   });
 
   it("links an open PR on the next poll once a session starts on its branch", async () => {
