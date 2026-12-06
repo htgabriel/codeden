@@ -236,7 +236,7 @@ describe("pr_review inbox items", () => {
     expect(inbox.find(id)).toMatchObject({ status: "resolved" });
   });
 
-  it("marks a factory session's PR as factory activity: the factory reviews and merges it", async () => {
+  it("keeps a CI-green Factory PR linked without showing a duplicate review card", async () => {
     const builder = env.addSession({ branch: "codeden/factory", startedBy: FACTORY_STARTER });
     env.service.start({ sync: false });
     env.gh.addPr("codeden/factory", {}, { draft: false });
@@ -246,11 +246,8 @@ describe("pr_review inbox items", () => {
     await env.service.syncNow(P);
     await waitTick();
     const inbox = new InboxService(env.db.db, env.store, () => async () => {});
-    expect(inbox.find(prReviewInboxId(P, 1))).toMatchObject({
-      kind: "pr_review",
-      notify: "factory",
-      sessionId: builder.id,
-    });
+    expect(env.repo.get(builder.id).pr).toMatchObject({ number: 1, state: "open" });
+    expect(inbox.find(prReviewInboxId(P, 1))).toBeUndefined();
   });
 });
 
