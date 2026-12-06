@@ -1,7 +1,7 @@
 import { ReviewVerdict } from "@codeden/contracts";
 import type { Octokit } from "@octokit/rest";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { submitFormalReview } from "../src/services/factory/formal-review";
+import { formalReviewRepository, submitFormalReview } from "../src/services/factory/formal-review";
 import { APPROVE } from "./support/factory-steps";
 
 const HEAD = "a".repeat(40);
@@ -25,6 +25,22 @@ function fake() {
 
 beforeEach(() => vi.stubEnv("CODEDEN_FORMAL_REVIEW_LOGIN", "designated-reviewer"));
 afterEach(() => vi.unstubAllEnvs());
+
+it("opts in only exact repositories when configuring more than one", () => {
+  vi.stubEnv("CODEDEN_FORMAL_REVIEW_REPO", " htgabriel/FutJa, HTGABRIEL/olhonolance , ");
+  expect(formalReviewRepository({ owner: "htgabriel", repo: "FutJa" })).toBe(true);
+  expect(formalReviewRepository({ owner: "htgabriel", repo: "olhonolance" })).toBe(true);
+  expect(formalReviewRepository({ owner: "htgabriel", repo: "olhonolance-fork" })).toBe(false);
+  expect(formalReviewRepository({ owner: "other", repo: "olhonolance" })).toBe(false);
+});
+
+it("preserves single-repository setups and defaults to no opt-in", () => {
+  vi.stubEnv("CODEDEN_FORMAL_REVIEW_REPO", "htgabriel/FutJa");
+  expect(formalReviewRepository({ owner: "htgabriel", repo: "FutJa" })).toBe(true);
+  expect(formalReviewRepository({ owner: "htgabriel", repo: "olhonolance" })).toBe(false);
+  vi.stubEnv("CODEDEN_FORMAL_REVIEW_REPO", undefined);
+  expect(formalReviewRepository({ owner: "htgabriel", repo: "FutJa" })).toBe(false);
+});
 
 it("maps the verdict and inline comments to a real review pinned to the reviewed SHA", async () => {
   const gh = fake();

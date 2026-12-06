@@ -10,7 +10,7 @@ project or reuse the live database for a pilot.
 ## Optional formal review
 
 Configure both server environment values on an isolated instance:
-- CODEDEN_FORMAL_REVIEW_REPO: exact owner/repository to opt in, e.g. htgabriel/FutJa
+- CODEDEN_FORMAL_REVIEW_REPO: comma-separated list of exact owner/repository entries, e.g. htgabriel/FutJa,htgabriel/olhonolance (a single entry still works)
 - CODEDEN_FORMAL_REVIEW_LOGIN: expected reviewer, e.g. htgabriel-reviewer
 
 Set the dedicated github.reviewerToken through the authenticated local secrets API
@@ -18,7 +18,8 @@ Set the dedicated github.reviewerToken through the authenticated local secrets A
 keychain-backed store and a repository-scoped credential with Pull requests:
 write. Never put the value in this fork, an agent session, a shared shell log or
 the builder's GitHub credential. This credential does not need Contents: write.
-The GitHub account needs the repository access required by the branch rules.
+The GitHub account needs the repository access required by the branch rules, and
+the dedicated credential must have Pull requests: write on each opted-in repository.
 
 An opted-in trusted PR waits for an independent verdict for its current commit.
 When only CI remains, the server may publish approval on GitHub as the configured
@@ -27,7 +28,7 @@ If GitHub rejects the review or it cannot be confirmed, no merge request is made
 the merge retry budget is untouched. Content or SHA updates need the current review;
 the existing merge call still carries the expected SHA and GitHub rules still apply.
 Untrusted work continues to require a human decision. No configuration affects
-projects outside the exact configured repository.
+projects outside the exact configured repositories.
 
 ## Pilot before replacing the running instance
 

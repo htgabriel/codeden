@@ -4,8 +4,10 @@ import type { Octokit } from "@octokit/rest";
 type Repo = { owner: string; repo: string };
 
 export function formalReviewRepository(repo: Repo): boolean {
-  const target = process.env.CODEDEN_FORMAL_REVIEW_REPO?.trim().toLowerCase();
-  return target === `${repo.owner}/${repo.repo}`.toLowerCase();
+  const target = `${repo.owner}/${repo.repo}`.toLowerCase();
+  return (process.env.CODEDEN_FORMAL_REVIEW_REPO ?? "")
+    .split(",")
+    .some((entry) => entry.trim().toLowerCase() === target);
 }
 
 /** The caller has already pinned the internal verdict to this exact commit. */
