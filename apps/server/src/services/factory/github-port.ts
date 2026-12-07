@@ -355,6 +355,8 @@ export class GithubFactoryPort implements FactoryGithub {
       method: "squash",
       ...(opts.sha ? { sha: opts.sha } : {}),
       commitTitle: opts.title,
+      // Do not let GitHub copy the PR description or commit trailers into the squash.
+      commitMessage: `Squashed pull request #${number}.`,
     });
   }
 
