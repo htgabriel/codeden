@@ -29,6 +29,11 @@ the existing merge call still carries the expected SHA and GitHub rules still ap
 Untrusted work continues to require a human decision. No configuration affects
 projects outside the exact configured repository.
 
+Trusted PRs touching protected paths also receive the formal review once CI is
+green, but still go to a person for a merge decision. The handoff includes
+outstanding checks (for example, missing visual evidence). The Factory does not
+automatically merge protected PRs, even after review has passed.
+
 ## Pilot before replacing the running instance
 
 Use a disposable repository with the same protection and separate builder and

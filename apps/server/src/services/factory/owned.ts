@@ -31,7 +31,8 @@ import { isBusy } from "./sessions";
  * PRs of items that ended `failed` or `escalated`. A person merging or closing one finishes its
  * item; one that becomes conflicting is rebased (not a revise round), or rebuilt after three
  * requests, so nobody ever opens a factory PR that rotted into conflicts. A failed item whose PR
- * moved past its last review goes back to review by itself (`rereview.ts`); otherwise it waits
+ * moved past its last review, or whose only failed check (CI) recovered, goes back
+ * to review by itself (`rereview.ts`); otherwise it waits
  * for a Retry. A rebuild that ended without its new PR leaves the PR it was replacing with the
  * item. The factory never merges these from here: escalated work is a person's to merge.
  */
@@ -104,6 +105,29 @@ export async function advanceOwned(
       if (await restoreInherited(ctx, project, current, pr, holdsAgentTurns(loop))) return loop;
       return settleStopped(ctx, project, loop, current, pr, resolved);
     }
+    // Migrate the old early-escalation state once, without removing the protected-path gate.
+    if (
+      ctx.github.formalReviewRequired?.(project.id) &&
+      current.trust === "trusted" &&
+      !current.review &&
+      !current.reviewerSessionId &&
+      !current.nudges.protected_review_resumed &&
+      current.checks.some((c) => c.name === "protected_paths" && c.escalate) &&
+      pr.headSha &&
+      pr.checks === "success" &&
+      pr.mergeable === "mergeable" &&
+      !holdsAgentTurns(loop) &&
+      !overItemBudget(ctx, project, current)
+    ) {
+      const reopened = ctx.store.updateItem(current.id, (i) => ({
+        ...i,
+        nudges: { ...i.nudges, protected_review_resumed: at },
+      }));
+      resumeReview(ctx, reopened, pr.ref, {
+        note: "Protected change: back for formal GitHub review; merge remains manual",
+      });
+      return loop;
+    }
     // Escalated (a protected area): only a person merges it.
     if (resolved) note(ctx, current, "Merge conflicts resolved; waiting for a person to merge it");
     return loop;
@@ -149,11 +173,14 @@ function settleStopped(
       return loop;
     }
     const n = autoReReviews(item) + 1;
+    const why = item.checks.some((c) => c.name === "ci" && c.state === "fail")
+      ? "its CI is green again"
+      : "the last review does not cover this head";
     resumeReview(ctx, item, pr.ref, {
-      note: `Back in review by itself: #${pr.ref.number} has commits its last review didn't cover (${n} of ${MAX_AUTO_REREVIEWS})`,
+      note: `Back in review by itself: #${pr.ref.number}: ${why} (${n} of ${MAX_AUTO_REREVIEWS})`,
       autoHead: pr.headSha,
     });
-    ctx.log?.(`factory: ${item.id}: #${pr.ref.number} re-reviewed after it stopped (new head)`);
+    ctx.log?.(`factory: ${item.id}: #${pr.ref.number} re-reviewed after it stopped`);
     return loop;
   }
   const waiting = due === "now" ? "resume" : due === "after_ci" ? "ci" : null;

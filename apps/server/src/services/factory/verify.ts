@@ -167,7 +167,29 @@ export async function advanceVerifying(
     nudges: nudgesFor(i.nudges, i.review),
   }));
 
-  if (outcome === "escalate") return escalate(ctx, loop, current, checks);
+  if (outcome === "escalate") {
+    // Protected changes still belong to a person to merge. For explicitly opted-in
+    // repositories, get the independent review before handing them to that person.
+    if (formal && current.trust === "trusted" && pr.headSha && pr.mergeable === "mergeable") {
+      const ci = checks.find((c) => c.name === "ci")?.state;
+      if (ci === "pending") return loop;
+      if (ci === "pass" || ci === "skipped") {
+        if (current.review && verdictHead(current) === pr.headSha && !recheckCause(current)) {
+          const blocker = await formalReviewBlocker(ctx, project, current, pr, false);
+          if (blocker) {
+            ctx.store.updateItem(current.id, (i) => ({ ...i, note: blocker }), { touch: false });
+            return loop;
+          }
+        } else {
+          const stopped = await beforeAgentTurn(current);
+          if (stopped) return stopped;
+          current = await ensureReviewer(ctx, project, loop, current, vision.text, pr);
+          return reviewerStalled(ctx, project, loop, current);
+        }
+      }
+    }
+    return escalate(ctx, loop, current, checks);
+  }
   if (outcome === "fail") {
     if (
       formal &&

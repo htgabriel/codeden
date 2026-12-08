@@ -13,6 +13,8 @@ import { errorMessage } from "../errors";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
 import { authorAssociation } from "../github/graphql";
+import { withoutSupersededCancellations } from "./check-runs";
+
 import { formalReviewRepository, submitFormalReview } from "./formal-review";
 import * as commentOps from "./github-port-comments";
 import * as prOps from "./github-port-prs";
@@ -538,7 +540,7 @@ export class GithubFactoryPort implements FactoryGithub {
                   ? ("pending" as const)
                   : ("failure" as const),
           })),
-          ...runs.data.check_runs.map((r) => ({
+          ...withoutSupersededCancellations(runs.data.check_runs).map((r) => ({
             name: r.name,
             state:
               r.status !== "completed"
