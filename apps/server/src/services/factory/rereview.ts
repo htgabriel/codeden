@@ -75,7 +75,14 @@ export function autoReReview(
 ): "now" | "after_ci" | null {
   const head = pr.headSha;
   if (!head || pr.mergeable !== "mergeable" || !stoppedOnChecks(item)) return null;
-  if (!newerThanVerdict(item, head) || item.nudges[`${AUTO}${head}`]) return null;
+  // A rerun can fix an infrastructure interruption without changing the commit.
+  // Do not revive items that also failed review, evidence, security, or another gate.
+  const failed = item.checks.filter((c) => c.state === "fail");
+  const ciOnly =
+    failed.length === 1 &&
+    failed[0]?.name === "ci" &&
+    (!item.review || item.review.verdict === "approve");
+  if ((!newerThanVerdict(item, head) && !ciOnly) || item.nudges[`${AUTO}${head}`]) return null;
   if (autoReReviews(item) >= MAX_AUTO_REREVIEWS) return null;
   if (pr.checks === "success" || (pr.checks === "none" && !requireCi)) return "now";
   return pr.checks === "pending" ? "after_ci" : null;

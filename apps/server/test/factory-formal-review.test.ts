@@ -4,7 +4,7 @@ import { factorySteps } from "./support/factory-steps";
 
 let env: FactoryEnv;
 afterEach(() => env?.close());
-const { item, tick, enable, verifying, review } = factorySteps(() => env);
+const { item, tick, enable, verifying, review, backlogItem, openPr, readAgainSoon } = factorySteps(() => env);
 
 it("never asks GitHub to merge when the formal review did not publish", async () => {
   env = createFactoryEnv();
@@ -77,5 +77,52 @@ it("does not publish approval while a non-CI gate is failing", async () => {
   });
   await tick();
   expect(confirm).not.toHaveBeenCalled();
+  expect(env.gh.merges).toEqual([]);
+});
+
+it("publishes an exact-head review for a protected change but leaves the merge manual", async () => {
+  env = createFactoryEnv({ limits: { protectedPaths: ["src/counter.ts"] } });
+  const confirm = vi.fn(async () => {});
+  Object.assign(env.gh, { formalReviewRequired: () => true, confirmFormalReview: confirm });
+  await enable();
+  const { id, pr } = await verifying("pending");
+  expect(item(id).reviewerSessionId).toBeNull();
+  pr.checks = "success";
+  await tick();
+  expect(item(id).reviewerSessionId).not.toBeNull();
+  await review(id);
+  await tick();
+  expect(confirm).toHaveBeenCalledWith(
+    env.project.id,
+    pr.ref.number,
+    pr.headSha,
+    expect.objectContaining({ verdict: "approve" }),
+  );
+  expect(item(id)).toMatchObject({ stage: "escalated" });
+  expect(item(id).checks.find((c) => c.name === "protected_paths")?.state).toBe("fail");
+  expect(env.gh.merges).toEqual([]);
+});
+
+it("recovers an already-escalated protected PR once when CI is green", async () => {
+  env = createFactoryEnv({ limits: { protectedPaths: ["src/counter.ts"] } });
+  await enable();
+  const { id } = backlogItem();
+  await tick();
+  const { pr } = await openPr(id);
+  await tick();
+  expect(item(id).stage).toBe("escalated");
+  const confirm = vi.fn(async () => {});
+  Object.assign(env.gh, { formalReviewRequired: () => true, confirmFormalReview: confirm });
+  readAgainSoon(id);
+  await tick();
+  expect(item(id)).toMatchObject({ stage: "verifying", pr: { number: pr.ref.number } });
+  await tick();
+  await review(id);
+  await tick();
+  expect(item(id).stage).toBe("escalated");
+  readAgainSoon(id);
+  await tick();
+  expect(item(id).stage).toBe("escalated");
+  expect(confirm).toHaveBeenCalledTimes(1);
   expect(env.gh.merges).toEqual([]);
 });
