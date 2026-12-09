@@ -253,27 +253,27 @@ export async function advanceVerifying(
     return reviewerStalled(ctx, project, loop, current);
   }
 
-  // Every check passed: the merge queue merges it in its turn, or a person does.
-  if (!mayAutoMerge(current, project.factoryLimits) || !isFactoryMode(project.autonomyMode)) {
-    current = leaveQueue(ctx, current);
-    const blocker = await formalReviewBlocker(ctx, project, current, pr, true);
-    if (blocker) {
-      const ready = ctx.inbox.find(readyInboxId(current.id));
-      if (ready?.status === "open") ctx.inbox.close(ready, "resolved", { note: blocker });
-      ctx.store.updateItem(
-        current.id,
-        (i) => {
-          const nudges = { ...i.nudges };
-          delete nudges.ready;
-          delete nudges.ready_checked;
-          return { ...i, nudges, note: blocker };
-        },
-        { touch: false },
-      );
-    } else await readyForYou(ctx, project, current);
-    return loop;
-  }
-  joinQueue(ctx, current);
+  // A green rollup alone is not a merge-ready result for a formally reviewed repository.
+  // Check before queue admission too: the queue may update the branch before it tries merging.
+  const manual =
+    !mayAutoMerge(current, project.factoryLimits) || !isFactoryMode(project.autonomyMode);
+  const blocker = await formalReviewBlocker(ctx, project, current, pr, true);
+  if (manual || blocker) current = leaveQueue(ctx, current);
+  if (blocker) {
+    const ready = ctx.inbox.find(readyInboxId(current.id));
+    if (ready?.status === "open") ctx.inbox.close(ready, "resolved", { note: blocker });
+    ctx.store.updateItem(
+      current.id,
+      (i) => {
+        const nudges = { ...i.nudges };
+        delete nudges.ready;
+        delete nudges.ready_checked;
+        return { ...i, nudges, note: blocker };
+      },
+      { touch: false },
+    );
+  } else if (manual) await readyForYou(ctx, project, current);
+  else joinQueue(ctx, current);
   return loop;
 }
 

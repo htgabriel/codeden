@@ -13,6 +13,7 @@ import { errorMessage } from "../errors";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
 import { authorAssociation } from "../github/graphql";
+import { readRequiredCiBlocker } from "../github/required-ci";
 import { type ReviewThread, readReviewThreads } from "../github/review-threads";
 import { withoutSupersededCancellations } from "./check-runs";
 
@@ -141,6 +142,7 @@ export interface FactoryGithub {
   prForSession(projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null;
   prDetails(projectId: string, number: number): Promise<FactoryPr>;
   formalReviewRequired?(projectId: string): boolean;
+  requiredCiBlocker?(projectId: string, number: number, head: string): Promise<string | null>;
   unresolvedReviewThreads?(
     projectId: string,
     number: number,
@@ -309,6 +311,15 @@ export class GithubFactoryPort implements FactoryGithub {
     if (!this.isGithubProject(projectId)) return false;
     const repo = this.github.githubRepo(projectId);
     return formalReviewRepository(repo);
+  }
+
+  requiredCiBlocker(projectId: string, number: number, head: string): Promise<string | null> {
+    return readRequiredCiBlocker(
+      this.github.client,
+      this.github.githubRepo(projectId),
+      number,
+      head,
+    );
   }
 
   unresolvedReviewThreads(

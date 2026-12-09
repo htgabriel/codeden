@@ -38,6 +38,7 @@ import { remoteWorkspaceFs } from "../workspace-fs/workspace-fs";
 import { type AttachEvidenceInput, type AttachEvidenceResult, attachEvidence } from "./attach";
 import { GithubAuth } from "./auth";
 import { GithubClient } from "./client";
+import { readFormalApprovalBlocker } from "./current-formal-approval";
 import { PrFollowUp } from "./follow-up";
 import * as issues from "./issues";
 import { PrFilesCache, readPrInfo, withoutPatch } from "./pr-files";
@@ -47,6 +48,7 @@ import {
   createPullRequest,
   refreshPr,
 } from "./pull-requests";
+import { readRequiredCiBlocker } from "./required-ci";
 import { PrReviewInbox } from "./review-inbox";
 import { readReviewThreads, reviewThreadBlocker } from "./review-threads";
 import { GithubStore, type IssueStateFilter } from "./store";
@@ -322,7 +324,19 @@ export class GithubService {
         ? await readReviewThreads(this.client, repo, number, sha).catch(() => null)
         : null;
       const blocker = reviewThreadBlocker(threads);
-      if (blocker) throw conflict(blocker, "review_conversations_blocked");
+      if (blocker || !sha)
+        throw conflict(
+          blocker ?? "Could not pin the GitHub pull request head",
+          "review_conversations_blocked",
+        );
+      const ci = await readRequiredCiBlocker(this.client, repo, number, sha).catch(
+        () => "Could not verify required GitHub CI",
+      );
+      if (ci) throw conflict(ci, "required_ci_blocked");
+      const approval = await readFormalApprovalBlocker(this.client, repo, number, sha).catch(
+        () => "Could not verify formal GitHub approval",
+      );
+      if (approval) throw conflict(approval, "formal_approval_blocked");
     }
     const res = await this.client.run((octokit) =>
       octokit.rest.pulls.merge({

@@ -175,3 +175,24 @@ it("does not announce a manual merge ready when the GitHub thread read is unavai
   await tick();
   expect(item(id).note).toContain("Ready to merge");
 });
+
+it("waits after a green rollup when required CI did not actually succeed on this SHA", async () => {
+  env = createFactoryEnv();
+  const confirm = vi.fn(async () => {});
+  const ci = vi.fn().mockResolvedValue("Required GitHub CI has not succeeded: Quality gates");
+  Object.assign(env.gh, {
+    formalReviewRequired: () => true,
+    confirmFormalReview: confirm,
+    requiredCiBlocker: ci,
+  });
+  await enable("software_factory", { autoMerge: false });
+  const { id, pr } = await verifying("success");
+  await review(id);
+  await tick();
+  expect(item(id).nudges.ready).toBeUndefined();
+  expect(item(id).note).toContain("Quality gates");
+  expect(ci).toHaveBeenCalledWith(env.project.id, pr.ref.number, pr.headSha);
+  ci.mockResolvedValue(null);
+  await tick();
+  expect(item(id).note).toContain("Ready to merge");
+});

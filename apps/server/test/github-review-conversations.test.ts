@@ -1,11 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
 
+const gates = vi.hoisted(() => ({
+  requiredCi: vi.fn(),
+  approval: vi.fn(),
+}));
+vi.mock("../src/services/github/required-ci", () => ({ readRequiredCiBlocker: gates.requiredCi }));
+vi.mock("../src/services/github/current-formal-approval", () => ({
+  readFormalApprovalBlocker: gates.approval,
+}));
+
 const HEAD = "a".repeat(40);
 const URL = "https://github.com/acme/widgets/pull/1#discussion_r123";
 let env: GithubEnv;
 
 beforeEach(() => {
+  gates.requiredCi.mockReset().mockResolvedValue(null);
+  gates.approval.mockReset().mockResolvedValue(null);
   env = createGithubEnv();
   env.gh.addPr("feature/focus", {}, { headSha: HEAD });
   vi.stubEnv("CODEDEN_FORMAL_REVIEW_REPO", "acme/widgets");
@@ -97,4 +108,30 @@ describe("GitHub formal review conversations", () => {
     });
     expect(env.gh.requests.some((request) => request.path.endsWith("/merge"))).toBe(false);
   });
+});
+
+it("requires real CI and exact-HEAD GitHub approval even when the threads are clear", async () => {
+  mockThreads().mockResolvedValue(threadPage(true));
+  gates.requiredCi.mockResolvedValueOnce("Quality gates is skipped");
+  await expect(
+    env.service.mergePr("p-gh:1", { method: "squash", sha: HEAD }),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: "required_ci_blocked",
+  });
+  expect(gates.approval).not.toHaveBeenCalled();
+  gates.approval.mockResolvedValueOnce("No formal approval for the exact head");
+  await expect(
+    env.service.mergePr("p-gh:1", { method: "squash", sha: HEAD }),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: "formal_approval_blocked",
+  });
+  expect(gates.approval).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ owner: "acme", repo: "widgets" }),
+    1,
+    HEAD,
+  );
+  expect(env.gh.requests.some((request) => request.path.endsWith("/merge"))).toBe(false);
 });

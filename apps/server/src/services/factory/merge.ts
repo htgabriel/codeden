@@ -310,6 +310,11 @@ export async function formalReviewBlocker(
     return `GitHub review pending: ${reason}`;
   }
   if (!requireGreen) return null;
+  if (!ctx.github.requiredCiBlocker) return "Could not verify required GitHub CI";
+  const ciBlocker = await ctx.github
+    .requiredCiBlocker(project.id, pr.ref.number, pr.headSha)
+    .catch(() => "Could not verify required GitHub CI");
+  if (ciBlocker) return ciBlocker;
   const threads = await ctx.github
     .unresolvedReviewThreads?.(project.id, pr.ref.number, pr.headSha)
     ?.catch(() => null);

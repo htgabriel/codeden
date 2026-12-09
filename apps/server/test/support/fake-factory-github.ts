@@ -37,6 +37,10 @@ export interface FakePr extends FactoryPr {
  * comments and reverts, all in memory. Tests change `prs`/`commitState` to steer the loop.
  */
 export class FakeFactoryGithub implements FactoryGithub {
+  async requiredCiBlocker(): Promise<string | null> {
+    return null;
+  }
+
   async unresolvedReviewThreads(): Promise<[]> {
     return [];
   }
