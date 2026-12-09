@@ -18,6 +18,7 @@ export interface TriggerEvent {
   projectId: string;
   vars: TemplateVars;
   issue?: GithubIssue;
+  reviewRequest?: { pr: GithubPr; reviewers: string[] };
   /** Labels to match `filter.labels` against (an issue's labels, or the ones just added). */
   labels: string[];
   branch: string | null;
@@ -86,6 +87,7 @@ export function triggerEvents(
         event: "pr.review_requested",
         projectId: pr.projectId,
         vars: { ...prVars(pr), "pr.reviewers": reviewers.join(", ") },
+        reviewRequest: { pr, reviewers },
         labels: [],
         branch: pr.headBranch,
         author: pr.author,

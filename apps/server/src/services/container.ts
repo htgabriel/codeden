@@ -14,10 +14,12 @@ import { AgentConfigService } from "./agent-config/agent-config-service";
 import { reportedCommands } from "./agent-config/slash-commands";
 import { ArtifactService } from "./artifacts";
 import { AutomationService, type AutomationServiceDeps } from "./automations/automation-service";
+import { githubRequestedReview } from "./automations/requested-review-github";
 import { BrowserService } from "./browser/browser-service";
 import { type Exec, runTool } from "./exec";
 import { type FactoryOptions, FactoryService } from "./factory/factory-service";
 import { type FactoryGithub, GithubFactoryPort } from "./factory/github-port";
+import { FactoryStore } from "./factory/store";
 import { FILE_RESET_NOTICES, reportFileReset } from "./file-reset-notice";
 import { ConfigFiles } from "./files/config-files";
 import { createGitBroker, type GitBroker } from "./git-broker";
@@ -371,6 +373,12 @@ export function createServices(opts: ServicesOptions): AppServices {
     inbox,
     orchestration: () => services.orchestration,
     github: factoryGithub,
+    requestedReview: githubRequestedReview(
+      github,
+      new FactoryStore(opts.db, opts.store),
+      runnerOneShot(opts.runner),
+      process.env.CODEDEN_REQUESTED_REVIEW_PR,
+    ),
     home: opts.paths.home,
     ...opts.automations,
     log: opts.log,

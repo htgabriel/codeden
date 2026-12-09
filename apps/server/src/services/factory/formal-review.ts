@@ -10,13 +10,48 @@ export function formalReviewRepository(repo: Repo): boolean {
     .some((entry) => entry.trim().toLowerCase() === target);
 }
 
-/** The caller has already pinned the internal verdict to this exact commit. */
+const formalStates = ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"];
+
+async function latestFormalReview(
+  client: Octokit,
+  repo: Repo,
+  number: number,
+  sha: string,
+  login: string,
+) {
+  const reviews = await client.paginate(client.rest.pulls.listReviews, {
+    ...repo,
+    pull_number: number,
+    per_page: 100,
+  });
+  return reviews
+    .filter(
+      (r) =>
+        r.user?.login.toLowerCase() === login &&
+        r.commit_id === sha &&
+        formalStates.includes(r.state),
+    )
+    .at(-1);
+}
+
+export async function hasFormalReview(
+  client: Octokit,
+  repo: Repo,
+  number: number,
+  sha: string,
+  login: string,
+): Promise<boolean> {
+  return Boolean(await latestFormalReview(client, repo, number, sha, login));
+}
+
+/** The caller has already pinned the verdict to this exact commit. */
 export async function submitFormalReview(
   client: Octokit,
   repo: Repo,
   number: number,
   sha: string,
   verdict: ReviewVerdict,
+  options?: { requestedAtBase: string },
 ): Promise<void> {
   if (
     verdict.verdict === "approve" &&
@@ -42,21 +77,19 @@ export async function submitFormalReview(
   if (pr.user?.login.toLowerCase() === login)
     throw new Error("The reviewer must be different from the pull request author");
 
+  if (
+    options &&
+    (pr.base.sha !== options.requestedAtBase ||
+      !(pr.requested_reviewers ?? []).some((user) => user.login.toLowerCase() === login))
+  ) {
+    throw new Error("The PR base or reviewer assignment changed");
+  }
+
   const event = verdict.verdict === "approve" ? "APPROVE" : "REQUEST_CHANGES";
   const state = event === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED";
   // Re-read after a network failure or restart before sending anything again.
-  const reviews = await client.paginate(client.rest.pulls.listReviews, {
-    ...params,
-    per_page: 100,
-  });
-  const last = reviews
-    .filter(
-      (r) =>
-        r.user?.login.toLowerCase() === login &&
-        r.commit_id === sha &&
-        ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(r.state),
-    )
-    .at(-1);
+  const last = await latestFormalReview(client, repo, number, sha, login);
+  if (options && last) return;
   if (last?.state === state) return;
   if (last?.state === "DISMISSED" || (last && event === "APPROVE"))
     throw new Error("An existing review on this commit needs a human decision");
