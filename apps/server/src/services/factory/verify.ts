@@ -14,7 +14,7 @@ import { handleFailure } from "./failures";
 import type { FactoryPr, PrEvidence } from "./github-port";
 import { inheritedCi } from "./inherited-ci";
 import { stopBeforeAgentTurn } from "./item-budget";
-import { formalReviewBlocker, prDecidedOutside, readyForYou } from "./merge";
+import { formalReviewBlocker, prDecidedOutside, readyForYou, readyInboxId } from "./merge";
 import { escalate, failItem, runAudit } from "./outcomes";
 import { changedPaths, isUiFile, withVisionFile } from "./policy";
 import { decidedPr } from "./pr-gone";
@@ -257,9 +257,20 @@ export async function advanceVerifying(
   if (!mayAutoMerge(current, project.factoryLimits) || !isFactoryMode(project.autonomyMode)) {
     current = leaveQueue(ctx, current);
     const blocker = await formalReviewBlocker(ctx, project, current, pr, true);
-    if (blocker)
-      ctx.store.updateItem(current.id, (i) => ({ ...i, note: blocker }), { touch: false });
-    else await readyForYou(ctx, project, current);
+    if (blocker) {
+      const ready = ctx.inbox.find(readyInboxId(current.id));
+      if (ready?.status === "open") ctx.inbox.close(ready, "resolved", { note: blocker });
+      ctx.store.updateItem(
+        current.id,
+        (i) => {
+          const nudges = { ...i.nudges };
+          delete nudges.ready;
+          delete nudges.ready_checked;
+          return { ...i, nudges, note: blocker };
+        },
+        { touch: false },
+      );
+    } else await readyForYou(ctx, project, current);
     return loop;
   }
   joinQueue(ctx, current);

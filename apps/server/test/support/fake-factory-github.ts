@@ -37,6 +37,10 @@ export interface FakePr extends FactoryPr {
  * comments and reverts, all in memory. Tests change `prs`/`commitState` to steer the loop.
  */
 export class FakeFactoryGithub implements FactoryGithub {
+  async unresolvedReviewThreads(): Promise<[]> {
+    return [];
+  }
+
   issues: GithubIssue[] = [];
   prs = new Map<number, FakePr>();
   /**

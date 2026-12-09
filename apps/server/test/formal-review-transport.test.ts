@@ -98,3 +98,33 @@ it("does not silently reapprove a dismissed review", async () => {
   );
   expect(gh.createReview).not.toHaveBeenCalled();
 });
+
+it("moves approval suggestions into the summary without opening inline threads", async () => {
+  const gh = fake();
+  await submitFormalReview(gh.client, repo, 7, HEAD, {
+    ...approved,
+    inlineComments: [
+      { path: "src/app.ts", line: 21, side: "RIGHT", body: "Optional: clarify the label." },
+    ],
+  });
+  const sent = gh.createReview.mock.calls[0]?.[0];
+  expect(sent).toMatchObject({ event: "APPROVE", comments: [] });
+  expect(sent?.body).toContain(approved.summary);
+  expect(sent?.body).toContain("src/app.ts:21 (RIGHT)");
+  expect(sent?.body).toContain("Optional: clarify the label.");
+});
+
+it("does not publish an approval that contradicts explicit blocking findings", async () => {
+  for (const blocker of [
+    { security: { concerns: ["Sensitive data logged"] } },
+    { criteria: [{ criterion: "Regression covered", met: false }] },
+    { tests: { adequate: false } },
+    { vision: { aligned: false } },
+  ]) {
+    const gh = fake();
+    await expect(
+      submitFormalReview(gh.client, repo, 7, HEAD, { ...approved, ...blocker }),
+    ).rejects.toThrow("Approval has unresolved blocking findings");
+    expect(gh.createReview).not.toHaveBeenCalled();
+  }
+});

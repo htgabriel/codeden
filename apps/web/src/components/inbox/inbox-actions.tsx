@@ -24,10 +24,32 @@ export function inboxMergeBlocker(pr: GithubPrDetails | undefined) {
   if (pr.checks.state === "failure" || pr.mergeState === "unstable") return "fixChecks";
   if (pr.checks.state === "pending") return "awaitChecks";
   if (pr.mergeState === "behind") return "updateBase";
+  if (pr.unresolvedReviewThreads === null) return "reviewThreadsUnavailable";
+  if (pr.unresolvedReviewThreads?.length) return "openReviewThreads";
   if (pr.mergeState === "blocked") return "repoRules";
   if (!pr.headSha || (pr.mergeState !== "clean" && pr.mergeState !== "has_hooks"))
     return "checkingMerge";
   return null;
+}
+
+/** Only link to a review comment on this pull request, not to arbitrary provider URLs. */
+function reviewThreadLink(prUrl: string, commentUrl: string | null): string | null {
+  if (!commentUrl) return null;
+  try {
+    const pr = new URL(prUrl);
+    const comment = new URL(commentUrl);
+    return comment.protocol === "https:" &&
+      comment.origin === pr.origin &&
+      comment.pathname === pr.pathname &&
+      !comment.username &&
+      !comment.password &&
+      !comment.search &&
+      /^#discussion_r\d+$/.test(comment.hash)
+      ? comment.href
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function useInboxPr(item: InboxItem) {
@@ -46,11 +68,32 @@ export function PrReviewStatus({ item }: { item: InboxItem }) {
   const { t } = useTranslation();
   const { data, isError } = useInboxPr(item);
   const blocker = isError ? "mergeStatusUnavailable" : inboxMergeBlocker(data);
+  const threadLocations = new Map<string, { label: string; url: string | null }>();
+  for (const thread of data?.unresolvedReviewThreads ?? []) {
+    const label = thread.line ? `${thread.path}:${thread.line}` : thread.path;
+    const url = reviewThreadLink(data?.url ?? "", thread.url);
+    threadLocations.set(url ?? label, { label, url });
+  }
   return (
     <div className="mt-2 space-y-2">
       <p className="text-[13px] text-muted-foreground" data-testid="inbox-merge-status">
         {t(`inbox.actions.${blocker ?? "mergeAvailable"}`)}
       </p>
+      {threadLocations.size > 0 && (
+        <ul className="space-y-1 text-2xs text-muted-foreground">
+          {Array.from(threadLocations, ([key, { label, url }]) => (
+            <li key={key}>
+              {url ? (
+                <a href={url} target="_blank" rel="noreferrer" className="underline">
+                  {label}
+                </a>
+              ) : (
+                label
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {data && (
         <div className="flex flex-wrap items-center gap-2 text-2xs text-muted-foreground">
           <ChecksBadge checks={data.checks} />

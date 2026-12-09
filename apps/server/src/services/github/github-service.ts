@@ -27,6 +27,7 @@ import type { EventStore } from "../../events/store";
 import type { ArtifactService } from "../artifacts";
 import { badRequest, conflict, errorMessage, ServiceError } from "../errors";
 import type { Exec } from "../exec";
+import { formalReviewRepository } from "../factory/formal-review";
 import type { GitBroker } from "../git-broker";
 import type { InboxService } from "../inbox-service";
 import type { ProjectService } from "../projects/project-service";
@@ -47,6 +48,7 @@ import {
   refreshPr,
 } from "./pull-requests";
 import { PrReviewInbox } from "./review-inbox";
+import { readReviewThreads, reviewThreadBlocker } from "./review-threads";
 import { GithubStore, type IssueStateFilter } from "./store";
 import { GithubSync } from "./sync";
 
@@ -265,13 +267,22 @@ export class GithubService {
   }
 
   /** `/api/prs/:id`: status plus body, size and every changed file (without patches). */
-  async getPrDetails(prId: string): Promise<GithubPrDetails> {
+  async getPrDetails(
+    prId: string,
+    opts: { reviewThreads?: boolean } = {},
+  ): Promise<GithubPrDetails> {
     const { projectId, number } = this.parsePrId(prId);
     const repo = this.githubRepo(projectId);
     const pr = await refreshPr(this.prDeps(), projectId, repo, number);
-    const [info, files] = await Promise.all([
+    const [info, files, threads] = await Promise.all([
       readPrInfo(this.client, repo, number),
       this.prFiles.get(repo, number, pr),
+      opts.reviewThreads !== false &&
+      pr.state === "open" &&
+      pr.headSha &&
+      formalReviewRepository(repo)
+        ? readReviewThreads(this.client, repo, number, pr.headSha).catch(() => null)
+        : undefined,
     ]);
     return {
       ...pr,
@@ -280,6 +291,9 @@ export class GithubService {
       deletions: info.deletions,
       changedFiles: info.changedFiles,
       mergeState: PrMergeState.parse(info.mergeableState),
+      ...(threads !== undefined
+        ? { unresolvedReviewThreads: info.headSha === pr.headSha ? threads : null }
+        : {}),
       files: files.map(withoutPatch),
     };
   }
@@ -297,13 +311,26 @@ export class GithubService {
   async mergePr(prId: string, req: MergePrRequest): Promise<MergePrResponse> {
     const { projectId, number } = this.parsePrId(prId);
     const repo = this.githubRepo(projectId);
+    let sha = req.sha;
+    if (formalReviewRepository(repo)) {
+      // An older client can omit its head. Pin a fresh head so the thread read and merge
+      // can't approve different commits if the author pushes between them.
+      sha ??= await readPrInfo(this.client, repo, number)
+        .then((info) => info.headSha)
+        .catch(() => undefined);
+      const threads = sha
+        ? await readReviewThreads(this.client, repo, number, sha).catch(() => null)
+        : null;
+      const blocker = reviewThreadBlocker(threads);
+      if (blocker) throw conflict(blocker, "review_conversations_blocked");
+    }
     const res = await this.client.run((octokit) =>
       octokit.rest.pulls.merge({
         owner: repo.owner,
         repo: repo.repo,
         pull_number: number,
         merge_method: req.method,
-        ...(req.sha ? { sha: req.sha } : {}),
+        ...(sha ? { sha } : {}),
         ...(req.commitTitle ? { commit_title: req.commitTitle } : {}),
         ...(req.commitMessage ? { commit_message: req.commitMessage } : {}),
       }),

@@ -13,6 +13,7 @@ import { errorMessage } from "../errors";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
 import { authorAssociation } from "../github/graphql";
+import { type ReviewThread, readReviewThreads } from "../github/review-threads";
 import { withoutSupersededCancellations } from "./check-runs";
 
 import { formalReviewRepository, submitFormalReview } from "./formal-review";
@@ -140,6 +141,11 @@ export interface FactoryGithub {
   prForSession(projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null;
   prDetails(projectId: string, number: number): Promise<FactoryPr>;
   formalReviewRequired?(projectId: string): boolean;
+  unresolvedReviewThreads?(
+    projectId: string,
+    number: number,
+    head: string,
+  ): Promise<ReviewThread[]>;
   confirmFormalReview?(
     projectId: string,
     number: number,
@@ -305,6 +311,14 @@ export class GithubFactoryPort implements FactoryGithub {
     return formalReviewRepository(repo);
   }
 
+  unresolvedReviewThreads(
+    projectId: string,
+    number: number,
+    head: string,
+  ): Promise<ReviewThread[]> {
+    return readReviewThreads(this.github.client, this.github.githubRepo(projectId), number, head);
+  }
+
   async confirmFormalReview(
     projectId: string,
     number: number,
@@ -319,7 +333,9 @@ export class GithubFactoryPort implements FactoryGithub {
   }
 
   async prDetails(projectId: string, number: number): Promise<FactoryPr> {
-    const pr = await this.github.getPrDetails(githubPrId(projectId, number));
+    const pr = await this.github.getPrDetails(githubPrId(projectId, number), {
+      reviewThreads: false,
+    });
     // Read pinned to this read's head commit, so it is that head's (`diffKeyAt`).
     const diffKey = pr.headSha
       ? await prOps.diffKeyAt(this.github, projectId, pr.baseBranch, pr.headSha, this.diffKeys)

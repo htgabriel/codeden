@@ -1,5 +1,6 @@
 import type { FactoryItem, FactoryLoop, GitHubPrRef, MergePath, Project } from "@codeden/contracts";
 import { errorMessage, ServiceError } from "../errors";
+import { reviewThreadBlocker } from "../github/review-threads";
 import { verdictHead } from "./approval";
 import { type FactoryContext, factoryNotice, raiseInbox } from "./context";
 import { followUpsAtMerge } from "./follow-ups";
@@ -303,10 +304,14 @@ export async function formalReviewBlocker(
   if (item.trust !== "trusted") return "Untrusted work needs a human to publish its GitHub review";
   try {
     await ctx.github.confirmFormalReview(project.id, pr.ref.number, pr.headSha, item.review);
-    return null;
   } catch (error) {
     const status = error && typeof error === "object" && "status" in error ? error.status : null;
     const reason = status ? `GitHub HTTP ${String(status)}` : errorMessage(error);
     return `GitHub review pending: ${reason}`;
   }
+  if (!requireGreen) return null;
+  const threads = await ctx.github
+    .unresolvedReviewThreads?.(project.id, pr.ref.number, pr.headSha)
+    ?.catch(() => null);
+  return reviewThreadBlocker(threads);
 }

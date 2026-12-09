@@ -18,6 +18,16 @@ export async function submitFormalReview(
   sha: string,
   verdict: ReviewVerdict,
 ): Promise<void> {
+  if (
+    verdict.verdict === "approve" &&
+    (verdict.blockers !== undefined ||
+      !verdict.vision.aligned ||
+      (!verdict.tests.adequate && !verdict.tests.notNeeded) ||
+      verdict.criteria.some((criterion) => !criterion.met) ||
+      verdict.security.concerns.length > 0)
+  ) {
+    throw new Error("Approval has unresolved blocking findings");
+  }
   const reviewer = process.env.CODEDEN_FORMAL_REVIEW_LOGIN?.trim().toLowerCase();
   if (!reviewer) throw new Error("Configure the expected GitHub reviewer login");
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("Missing exact reviewed GitHub commit");
@@ -51,13 +61,22 @@ export async function submitFormalReview(
   if (last?.state === "DISMISSED" || (last && event === "APPROVE"))
     throw new Error("An existing review on this commit needs a human decision");
 
+  // An approval is not a request to resolve a conversation. Keep the same text and location
+  // in the summary; findings that require changes still belong to REQUEST_CHANGES on the diff.
+  const suggestions = (verdict.inlineComments ?? []).map(
+    ({ path, line, side, body }) => `- ${path}:${line} (${side})\n\n${body}`,
+  );
+  const body =
+    event === "APPROVE" && suggestions.length
+      ? `${verdict.summary}\n\n### Review comments (file and line references)\n\n${suggestions.join("\n\n")}`
+      : verdict.summary;
   const created = (
     await client.rest.pulls.createReview({
       ...params,
       commit_id: sha,
       event,
-      body: verdict.summary,
-      comments: verdict.inlineComments,
+      body,
+      comments: event === "APPROVE" ? [] : verdict.inlineComments,
     })
   ).data;
   if (

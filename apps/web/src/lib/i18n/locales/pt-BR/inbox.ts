@@ -85,6 +85,10 @@ export const inboxBR: Catalog<typeof inbox> = {
     fixChecks: "Merge bloqueado: abra o PR no GitHub para conferir as falhas no CI.",
     awaitChecks: "Merge em espera: aguarde o CI terminar.",
     updateBase: "Merge bloqueado: atualize o PR com a branch base e rode o CI novamente.",
+    openReviewThreads:
+      "Merge bloqueado: há conversas de revisão não resolvidas neste PR no GitHub.",
+    reviewThreadsUnavailable:
+      "Merge em espera: não foi possível verificar as conversas de revisão. Tente novamente ou confira o PR no GitHub.",
     repoRules:
       "O GitHub bloqueou o merge. Abra o PR para ver qual regra do repositório ainda precisa ser atendida.",
     files: "{{count}} arquivos",

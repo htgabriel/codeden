@@ -70,3 +70,42 @@ describe("Inbox merge availability", () => {
     );
   });
 });
+
+it("blocks an approved PR while GitHub review threads remain open or cannot be checked", () => {
+  const threads = [
+    { path: "src/faq.tsx", line: 42, url: "https://github.com/acme/app/pull/58#discussion_r123" },
+  ];
+  expect(inboxMergeBlocker({ ...clean, unresolvedReviewThreads: threads })).toBe(
+    "openReviewThreads",
+  );
+  expect(inboxMergeBlocker({ ...clean, unresolvedReviewThreads: null })).toBe(
+    "reviewThreadsUnavailable",
+  );
+  expect(inboxMergeBlocker({ ...clean, unresolvedReviewThreads: [] })).toBeNull();
+});
+
+it("shows the unresolved conversation, links only to the PR, and disables merge", async () => {
+  const client = createMockClient();
+  const safe = new URL(clean.url);
+  safe.hash = "discussion_r123";
+  vi.spyOn(client.github, "pr").mockResolvedValue({
+    ...clean,
+    unresolvedReviewThreads: [
+      { path: "src/faq.tsx", line: 42, url: safe.href },
+      { path: "src/nope.tsx", line: null, url: "https://example.com/not-this-pr#discussion_r456" },
+    ],
+  });
+  const merge = vi.spyOn(client.github, "merge");
+  renderWithClient(<InboxPage />, client, { withRouter: true });
+  await screen.findByText(/GitHub has unresolved review conversations/);
+  const card = document.getElementById("inbox-item-ib-pr");
+  if (!card) throw new Error("Missing PR card");
+  expect(within(card).getByRole("link", { name: "src/faq.tsx:42" }).getAttribute("href")).toBe(
+    safe.href,
+  );
+  expect(within(card).queryByRole("link", { name: "src/nope.tsx" })).toBeNull();
+  const button = within(card).getByRole("button", { name: "Merge" });
+  expect(button).toHaveProperty("disabled", true);
+  fireEvent.click(button);
+  expect(merge).not.toHaveBeenCalled();
+});

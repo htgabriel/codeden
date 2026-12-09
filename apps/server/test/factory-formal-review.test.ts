@@ -4,7 +4,9 @@ import { factorySteps } from "./support/factory-steps";
 
 let env: FactoryEnv;
 afterEach(() => env?.close());
-const { item, tick, enable, verifying, review, backlogItem, openPr, readAgainSoon } = factorySteps(() => env);
+const { item, tick, enable, verifying, review, backlogItem, openPr, readAgainSoon } = factorySteps(
+  () => env,
+);
 
 it("never asks GitHub to merge when the formal review did not publish", async () => {
   env = createFactoryEnv();
@@ -125,4 +127,51 @@ it("recovers an already-escalated protected PR once when CI is green", async () 
   expect(item(id).stage).toBe("escalated");
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(env.gh.merges).toEqual([]);
+});
+
+it("waits on the exact unresolved GitHub thread without re-running review, then merges after it is resolved", async () => {
+  env = createFactoryEnv();
+  const confirm = vi.fn(async () => {});
+  const readThreads = vi.fn().mockResolvedValue([
+    {
+      path: "docs/agents/identidade.md",
+      line: 11,
+      url: "https://github.com/htgabriel/FutJa/pull/1437#discussion_r4852501060",
+    },
+  ]);
+  Object.assign(env.gh, {
+    formalReviewRequired: () => true,
+    confirmFormalReview: confirm,
+    unresolvedReviewThreads: readThreads,
+  });
+  await enable();
+  const { id, pr } = await verifying("success");
+  await review(id);
+  const reviewer = item(id).reviewerSessionId;
+  await tick();
+  expect(env.gh.merges).toEqual([]);
+  expect(item(id).note).toContain("discussion_r4852501060");
+  expect(item(id).reviewerSessionId).toBe(reviewer);
+  readThreads.mockResolvedValue([]);
+  await tick();
+  expect(env.gh.merges.map((merge) => merge.number)).toEqual([pr.ref.number]);
+});
+
+it("does not announce a manual merge ready when the GitHub thread read is unavailable", async () => {
+  env = createFactoryEnv();
+  const readThreads = vi.fn().mockRejectedValue(new Error("network"));
+  Object.assign(env.gh, {
+    formalReviewRequired: () => true,
+    confirmFormalReview: vi.fn(async () => {}),
+    unresolvedReviewThreads: readThreads,
+  });
+  await enable("software_factory", { autoMerge: false });
+  const { id } = await verifying("success");
+  await review(id);
+  await tick();
+  expect(item(id).note).toContain("Could not verify GitHub review conversations");
+  expect(item(id).nudges.ready).toBeUndefined();
+  readThreads.mockResolvedValue([]);
+  await tick();
+  expect(item(id).note).toContain("Ready to merge");
 });

@@ -80,6 +80,9 @@ export const inbox = {
     fixChecks: "Merge blocked: check the failing CI runs on GitHub.",
     awaitChecks: "Merge on hold: wait for CI to finish.",
     updateBase: "Merge blocked: update this branch with the base branch and rerun CI.",
+    openReviewThreads: "Merge blocked: GitHub has unresolved review conversations on this PR.",
+    reviewThreadsUnavailable:
+      "Merge on hold: could not check GitHub review conversations. Try again or check the PR on GitHub.",
     repoRules:
       "Merge blocked by GitHub. Open the PR there to see the repository rule that still needs attention.",
     files: "{{count}} files",
