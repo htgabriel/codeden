@@ -72,6 +72,7 @@ it("unions active status rules and legacy names and rejects unreadable configura
     branchRequiredChecks(rules, {
       requiresStatusChecks: true,
       requiredStatusCheckContexts: ["Legacy CI"],
+      requiredStatusChecks: [{ context: "Legacy CI", app: null }],
     }),
   ).toEqual([...required, { name: "Legacy CI", appId: null }]);
   expect(() => branchRequiredChecks([{ type: "required_status_checks" }], null)).toThrow();
@@ -125,7 +126,7 @@ it("reads authoritative branch rules and pins both CI APIs to the same PR head",
         state: "OPEN",
         isDraft: false,
         baseRefName: "release/x",
-        baseRef: { branchProtectionRule: null },
+        baseRef: { branchProtectionRule: null, refUpdateRule: null },
       },
     },
   });
@@ -152,4 +153,19 @@ it("reads authoritative branch rules and pins both CI APIs to the same PR head",
     /Could not verify/,
   );
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it("retains the classic branch's pinned app rather than trusting an unrelated success", async () => {
+  const { branchRequiredChecks } = await import("../src/services/github/required-ci");
+  const classic = {
+    requiresStatusChecks: true,
+    requiredStatusCheckContexts: ["Quality gates"],
+    requiredStatusChecks: [{ context: "Quality gates", app: { databaseId: 123 } }],
+  };
+  const pinned = branchRequiredChecks([], classic);
+  expect(pinned).toEqual(required);
+  expect(requiredCiBlocker(pinned, head, [check("success", { appId: 8 })])).toContain(
+    "not reported",
+  );
+  expect(() => branchRequiredChecks([], { ...classic, requiredStatusChecks: [] })).toThrow();
 });

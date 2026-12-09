@@ -47,7 +47,12 @@ interface ProtectedPull {
     branchProtectionRule: {
       requiresStatusChecks: boolean;
       requiredStatusCheckContexts: string[] | null;
+      requiredStatusChecks: Array<{
+        context: string;
+        app: { databaseId: number | null } | null;
+      }> | null;
     } | null;
+    refUpdateRule: { requiredStatusCheckContexts: Array<string | null> | null } | null;
   } | null;
 }
 
@@ -84,7 +89,20 @@ export function branchRequiredChecks(
     const names = classic.requiredStatusCheckContexts;
     if (!Array.isArray(names) || !names.length || names.some((n) => typeof n !== "string" || !n))
       throw new Error("GitHub classic protection did not name its required checks");
-    for (const name of names) required.push({ name, appId: null });
+    const descriptions = classic.requiredStatusChecks;
+    if (
+      !Array.isArray(descriptions) ||
+      names.some((name) => !descriptions.some((description) => description?.context === name))
+    )
+      throw new Error("Could not verify the source of classic GitHub required checks");
+    for (const description of descriptions) {
+      if (!description || !names.includes(description.context))
+        throw new Error("Incomplete classic GitHub required status check");
+      const app = description.app;
+      if (app !== null && (!app || !app.databaseId || !Number.isInteger(app.databaseId)))
+        throw new Error("Could not verify the source of a classic GitHub required check");
+      required.push({ name: description.context, appId: app?.databaseId ?? null });
+    }
   }
   return required;
 }
@@ -101,7 +119,13 @@ export async function readRequiredCiBlocker(
       repository(owner: $owner, name: $repo) {
         pullRequest(number: $number) {
           headRefOid baseRefName state isDraft
-          baseRef { branchProtectionRule { requiresStatusChecks requiredStatusCheckContexts } }
+          baseRef {
+            branchProtectionRule {
+              requiresStatusChecks requiredStatusCheckContexts
+              requiredStatusChecks { context app { databaseId } }
+            }
+            refUpdateRule { requiredStatusCheckContexts }
+          }
         }
       }
     }`,
@@ -116,15 +140,26 @@ export async function readRequiredCiBlocker(
     !pr.baseRefName
   )
     return "Could not verify required GitHub CI on an open, non-draft pull request at this head";
-  if (pr.baseRef.branchProtectionRule === undefined)
+  if (pr.baseRef.branchProtectionRule === undefined || pr.baseRef.refUpdateRule === undefined)
     return "Could not verify GitHub classic branch protection";
+  const visibleContexts = pr.baseRef.refUpdateRule?.requiredStatusCheckContexts ?? [];
+  const classic = pr.baseRef.branchProtectionRule;
+  if (
+    visibleContexts.some(
+      (name) =>
+        !name ||
+        !classic?.requiresStatusChecks ||
+        !classic.requiredStatusCheckContexts?.includes(name),
+    )
+  )
+    return "Could not verify the source of classic GitHub required checks";
   return client.run(async (gh) => {
     const rules = await gh.paginate("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
       ...repo,
       branch: pr.baseRefName,
       per_page: 100,
     });
-    const required = branchRequiredChecks(rules, pr.baseRef?.branchProtectionRule ?? null);
+    const required = branchRequiredChecks(rules, classic);
     if (!required.length) return null;
     const [runs, statuses] = await Promise.all([
       gh.paginate(gh.rest.checks.listForRef, {
