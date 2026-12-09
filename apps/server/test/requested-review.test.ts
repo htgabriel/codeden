@@ -92,6 +92,16 @@ describe("PR review requested", () => {
     },
   );
 
+  it("accepts one JSON fence and rejects extra prose", async () => {
+    const { reviewer, assess, publish } = setup();
+    const fence = `\`\`\`json\n${JSON.stringify(verdict)}\n\`\`\``;
+    assess.mockResolvedValueOnce(fence);
+    expect(await reviewer.request(pr, ["htgabriel-reviewer"])).toBe("published");
+    assess.mockResolvedValueOnce(`prose\n${fence}`);
+    await expect(reviewer.request(pr, ["htgabriel-reviewer"])).rejects.toThrow(/verdict/i);
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
   it("does not publish with missing diff files or a malformed verdict", async () => {
     const { reviewer, compare, assess, publish } = setup();
     compare.mockResolvedValueOnce([]);
