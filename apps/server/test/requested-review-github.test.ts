@@ -12,15 +12,19 @@ const login = "htgabriel-reviewer";
 
 afterEach(() => vi.unstubAllEnvs());
 
-it.each(["approve", "request_changes"] as const)(
-  "routes a GitHub request to a separate, formal %s on its exact SHA",
-  async (verdict) => {
+it.each([
+  ["approve", "FutJa", undefined, "42"],
+  ["request_changes", "FutJa", "htgabriel/FutJa,htgabriel/olhonolance", undefined],
+  ["approve", "olhonolance", " htgabriel/FutJa, HTGABRIEL/OLHONOLANCE ", undefined],
+] as const)(
+  "publishes a formal %s in %s on its exact SHA",
+  async (verdict, repoName, rollout, pilot) => {
     vi.stubEnv("CODEDEN_FORMAL_REVIEW_LOGIN", login);
     vi.stubEnv("CODEDEN_FORMAL_REVIEW_REPO", "htgabriel/FutJa,htgabriel/olhonolance");
     const sent: { body: object; credential: string | null }[] = [];
     const prior: object[] = [];
     const reviewState = verdict === "approve" ? "APPROVED" : "CHANGES_REQUESTED";
-    const compare = `/repos/htgabriel/FutJa/compare/${base}...${head}`;
+    const compare = `/repos/htgabriel/${repoName}/compare/${base}...${head}`;
     const githubFetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(String(input));
       const path = url.pathname;
@@ -36,7 +40,7 @@ it.each(["approve", "request_changes"] as const)(
             },
           ],
         });
-      if (path === "/repos/htgabriel/FutJa/pulls/42")
+      if (path === `/repos/htgabriel/${repoName}/pulls/42`)
         return Response.json({
           state: "open",
           draft: false,
@@ -46,7 +50,7 @@ it.each(["approve", "request_changes"] as const)(
           changed_files: 1,
           requested_reviewers: [{ login }],
         });
-      if (path === "/repos/htgabriel/FutJa/pulls/42/reviews") {
+      if (path === `/repos/htgabriel/${repoName}/pulls/42/reviews`) {
         if (init?.method === "POST") {
           const published = { user: { login }, state: reviewState, commit_id: head };
           sent.push({
@@ -68,7 +72,10 @@ it.each(["approve", "request_changes"] as const)(
       });
     const read = client("read-only-token");
     const github = {
-      githubRepo: () => ({ owner: "htgabriel", repo: "FutJa" }),
+      githubRepo: (id: string) => ({
+        owner: "htgabriel",
+        repo: id === "foreign" ? "sandbox" : repoName,
+      }),
       client: { run: (fn: (reader: Octokit) => unknown) => fn(read) },
       reviewerOctokit: async () => client("review-only-token"),
     } as unknown as GithubService;
@@ -87,7 +94,7 @@ it.each(["approve", "request_changes"] as const)(
     );
     const provider = { oneShot, available: () => ["claude"] };
     expect(githubRequestedReview(github, factory, provider, undefined)).toBeUndefined();
-    const service = githubRequestedReview(github, factory, provider, "42");
+    const service = githubRequestedReview(github, factory, provider, pilot, rollout);
     const payload = {
       pr: {
         number: 42,
@@ -114,7 +121,14 @@ it.each(["approve", "request_changes"] as const)(
       number: request.pr.number,
       head: request.pr.headSha,
     };
-    expect(await service.request({ ...pr, number: 43 }, [login])).toBe("ignored");
+    const oldAssignment = triggerEvents(
+      [{ type: "pr.updated", payload: { pr: payload.pr } } as unknown as RawEventEnvelope],
+      () => undefined,
+    );
+    expect(oldAssignment.some((event) => event.reviewRequest)).toBe(false);
+    if (pilot) expect(await service.request({ ...pr, number: 43 }, [login])).toBe("ignored");
+    expect(await service.request({ ...pr, projectId: "foreign" }, [login])).toBe("ignored");
+    expect(await service.request(pr, ["unrelated-reviewer"])).toBe("ignored");
     expect(await service.request(pr, request.reviewers)).toBe("published");
     expect(await service.request(pr, request.reviewers)).toBe("ignored");
     expect(oneShot).toHaveBeenCalledOnce();
