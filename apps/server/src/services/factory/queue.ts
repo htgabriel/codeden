@@ -135,7 +135,7 @@ export interface Step {
    * - `unsettled`: GitHub hasn't worked out yet whether it merges (the default branch just moved);
    * - `nothing`: the queue has nothing to do with it on this pass.
    */
-  did: "merged" | "updating" | "unsettled" | "nothing";
+  did: "merged" | "updating" | "unsettled" | "review_pending" | "nothing";
   loop: FactoryLoop;
 }
 
@@ -193,6 +193,10 @@ function afterMerge(
   res: FactoryLoop | MergeFailed,
 ): Step {
   if (!("failed" in res)) return { did: "merged", loop: res };
+  if (res.reviewPending) {
+    note(ctx, item, res.failed);
+    return { did: "review_pending", loop };
+  }
   if (res.settling) {
     note(ctx, item, SETTLING_NOTE);
     return { did: "unsettled", loop };
@@ -284,7 +288,7 @@ async function tryFast(
   // (GitHub still catching up, GitHub not answering, a refusal that being up to date wouldn't
   // change) is handled like any other merge: tried again, and refusals count against the head.
   const said = merged.failed.replace(/[.\s]+$/, "");
-  if (merged.settling || !merged.refusal || !NOT_UP_TO_DATE.test(said))
+  if (merged.reviewPending || merged.settling || !merged.refusal || !NOT_UP_TO_DATE.test(said))
     return { step: afterMerge(ctx, loop, item, sha, merged) };
   const at = ctx.now().toISOString();
   ctx.store.updateItem(item.id, (i) => ({

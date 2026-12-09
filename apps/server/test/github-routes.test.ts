@@ -9,7 +9,7 @@ import {
   GithubPrDiff,
   GithubPrsResponse,
 } from "@codeden/contracts";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type RunningServer, startServer } from "../src";
 import { type Exec, runTool } from "../src/services/exec";
 import { GithubFactoryPort } from "../src/services/factory/github-port";
@@ -163,6 +163,32 @@ describe("github routes", () => {
     expect((await api("POST", "/prs/not-an-id/merge", {})).body).toMatchObject({
       error: { code: "invalid_pr_id" },
     });
+  });
+
+  it("returns the merge failure and sends one project-PM notice across repeated clicks", async () => {
+    const issue = gh.addPr("feature/blocked", {}, { mergeable: "CONFLICTING" });
+    const id = encodeURIComponent(`${projectId}:${issue.number}`);
+    const reject = vi
+      .spyOn(server.services.github, "mergePr")
+      .mockResolvedValue({ merged: false, sha: null });
+    try {
+      for (let i = 0; i < 2; i++) {
+        expect((await api("POST", `/prs/${id}/merge`, {})).body).toEqual({
+          merged: false,
+          sha: null,
+        });
+      }
+      await expect
+        .poll(async () => {
+          const { body } = await api("GET", "/orchestration/notices");
+          return JSON.stringify(body).match(/pr\.merge_blocked:[^"]+/g)?.length ?? 0;
+        })
+        .toBe(1);
+      const result = await api("GET", "/orchestration/notices");
+      expect(JSON.stringify(result.body)).toContain(`Merge blocked on PR #${issue.number}`);
+    } finally {
+      reject.mockRestore();
+    }
   });
 
   it("exposes the agent tools through the registry", async () => {

@@ -124,6 +124,20 @@ export function truncateReviewSummary(summary: string): string {
 export const ReviewVerdict = z.object({
   verdict: z.enum(["approve", "request_changes", "reject"]),
   summary: z.string().min(1).max(REVIEW_SUMMARY_MAX),
+  inlineComments: z
+    .array(
+      z.object({
+        path: z.string().min(1).max(1024),
+        line: z.number().int().positive(),
+        side: z.enum(["LEFT", "RIGHT"]).default("RIGHT"),
+        body: z.string().min(1).max(4000),
+      }),
+    )
+    .max(20)
+    .optional()
+    .describe(
+      "Inline findings: use a changed diff file path, line, LEFT (old) or RIGHT (new), and comment body. Omit if there are no inline findings.",
+    ),
   /** One entry per acceptance criterion. */
   criteria: z
     .array(z.object({ criterion: z.string(), met: z.boolean(), note: z.string().optional() }))
@@ -637,6 +651,10 @@ export type ParsedVision = z.infer<typeof ParsedVision>;
 
 /** `GET /api/projects/:id/vision`: the template when the file does not exist yet. */
 export const VisionResponse = z.object({
+  /**
+   * The vision file in use, relative to the project root: `Project.visionPath`, or a `VISION.md`
+   * at the root (`ROOT_VISION_FILE`, as named on disk) when only that one exists.
+   */
   path: z.string(),
   exists: z.boolean(),
   contents: z.string(),

@@ -23,6 +23,7 @@ import { changeSize, overSizeLimit, sizeLimitText } from "./size";
 /** Everything the merge checks look at for one pull request. */
 export interface CheckInputs {
   pr: FactoryPr;
+  formalReview?: boolean;
   issueTitle: string | null;
   review: ReviewVerdict | null;
   /**
@@ -219,7 +220,7 @@ export function evaluateChecks(i: CheckInputs): { checks: MergeCheck[]; outcome:
   // The docs pipeline has no agent review (Implement docs change -> Merge), as long as the
   // change really is documentation only; config, manifests, lock files, workflows, tests and
   // code are reviewed like any other change.
-  const reviewed = !(i.type === "docs" && docsOnly(i.pr));
+  const reviewed = i.formalReview || !(i.type === "docs" && docsOnly(i.pr));
   if (!reviewed)
     set("review", "skipped", "Docs-only change: the docs pipeline has no agent review");
   else if (!i.review)

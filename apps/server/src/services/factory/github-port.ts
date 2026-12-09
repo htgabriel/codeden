@@ -7,11 +7,17 @@ import {
   githubPrId,
   type Mergeable,
   type PrMergeState,
+  type ReviewVerdict,
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
 import { authorAssociation } from "../github/graphql";
+import { readRequiredCiBlocker } from "../github/required-ci";
+import { type ReviewThread, readReviewThreads } from "../github/review-threads";
+import { withoutSupersededCancellations } from "./check-runs";
+
+import { formalReviewRepository, submitFormalReview } from "./formal-review";
 import * as commentOps from "./github-port-comments";
 import * as prOps from "./github-port-prs";
 import * as revertOps from "./github-port-revert";
@@ -135,6 +141,19 @@ export interface FactoryGithub {
   /** The PR a session opened (or whose head is its branch), if known. */
   prForSession(projectId: string, sessionId: string, branch: string | null): GitHubPrRef | null;
   prDetails(projectId: string, number: number): Promise<FactoryPr>;
+  formalReviewRequired?(projectId: string): boolean;
+  requiredCiBlocker?(projectId: string, number: number, head: string): Promise<string | null>;
+  unresolvedReviewThreads?(
+    projectId: string,
+    number: number,
+    head: string,
+  ): Promise<ReviewThread[]>;
+  confirmFormalReview?(
+    projectId: string,
+    number: number,
+    sha: string,
+    verdict: ReviewVerdict,
+  ): Promise<void>;
   /** Screenshots and test output attached to the PR (or its issue) with `attach_evidence`. */
   evidence(projectId: string, prNumber: number, issueNumber: number | null): Promise<PrEvidence>;
   merge(
@@ -288,8 +307,46 @@ export class GithubFactoryPort implements FactoryGithub {
     return pr ? { number: pr.number, url: pr.url, state: pr.state, title: pr.title } : null;
   }
 
+  formalReviewRequired(projectId: string): boolean {
+    if (!this.isGithubProject(projectId)) return false;
+    const repo = this.github.githubRepo(projectId);
+    return formalReviewRepository(repo);
+  }
+
+  requiredCiBlocker(projectId: string, number: number, head: string): Promise<string | null> {
+    return readRequiredCiBlocker(
+      this.github.client,
+      this.github.githubRepo(projectId),
+      number,
+      head,
+    );
+  }
+
+  unresolvedReviewThreads(
+    projectId: string,
+    number: number,
+    head: string,
+  ): Promise<ReviewThread[]> {
+    return readReviewThreads(this.github.client, this.github.githubRepo(projectId), number, head);
+  }
+
+  async confirmFormalReview(
+    projectId: string,
+    number: number,
+    sha: string,
+    verdict: ReviewVerdict,
+  ): Promise<void> {
+    const repo = this.github.githubRepo(projectId);
+    if (!formalReviewRepository(repo))
+      throw new Error("Repository is not opted into formal reviews");
+    const client = await this.github.reviewerOctokit();
+    await submitFormalReview(client, repo, number, sha, verdict);
+  }
+
   async prDetails(projectId: string, number: number): Promise<FactoryPr> {
-    const pr = await this.github.getPrDetails(githubPrId(projectId, number));
+    const pr = await this.github.getPrDetails(githubPrId(projectId, number), {
+      reviewThreads: false,
+    });
     // Read pinned to this read's head commit, so it is that head's (`diffKeyAt`).
     const diffKey = pr.headSha
       ? await prOps.diffKeyAt(this.github, projectId, pr.baseBranch, pr.headSha, this.diffKeys)
@@ -510,7 +567,7 @@ export class GithubFactoryPort implements FactoryGithub {
                   ? ("pending" as const)
                   : ("failure" as const),
           })),
-          ...runs.data.check_runs.map((r) => ({
+          ...withoutSupersededCancellations(runs.data.check_runs).map((r) => ({
             name: r.name,
             state:
               r.status !== "completed"

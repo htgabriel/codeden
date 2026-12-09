@@ -9,6 +9,7 @@ import {
 import { Hono } from "hono";
 import type { AppServices } from "../services/container";
 import { badRequest } from "../services/errors";
+import { mergeBlocker, mergeBlockerNotice } from "../services/orchestration/merge-blocker-notice";
 import { jsonBody, queryOf } from "./validate";
 
 function issueNumber(raw: string): number {
@@ -73,9 +74,27 @@ export function prRoutes(s: AppServices) {
   return new Hono()
     .get("/:id", async (c) => c.json(await s.github.getPrDetails(c.req.param("id"))))
     .get("/:id/diff", async (c) => c.json(await s.github.getPrDiff(c.req.param("id"))))
-    .post("/:id/merge", jsonBody(MergePrRequest), async (c) =>
-      c.json(await s.github.mergePr(c.req.param("id"), c.req.valid("json"))),
-    );
+    .post("/:id/merge", jsonBody(MergePrRequest), async (c) => {
+      const id = c.req.param("id");
+      const notifyPm = () => {
+        // Best effort: do not hide or wait on the user's original merge result.
+        void s.github
+          .getPrDetails(id)
+          .then((pr) => {
+            const blocker = mergeBlocker(pr);
+            if (blocker) s.orchestration.notify(mergeBlockerNotice(pr, blocker));
+          })
+          .catch(() => undefined);
+      };
+      try {
+        const result = await s.github.mergePr(id, c.req.valid("json"));
+        if (!result.merged) notifyPm();
+        return c.json(result);
+      } catch (error) {
+        notifyPm();
+        throw error;
+      }
+    });
 }
 
 /** `/api/sessions/:id/github`: the session's issue and PR status. */

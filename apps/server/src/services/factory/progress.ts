@@ -15,6 +15,7 @@ import { ANALYZE_NUDGE, BUILDER_NUDGE, REPRODUCE_NUDGE } from "./prompts";
 import { providerFailure, providerWide } from "./provider-failure";
 import { baseBranchOf } from "./rebase";
 import { rebuildFailed, unreplacedOriginal } from "./rebuild";
+import { retryLostCiRepair } from "./repair-dispatch";
 import { recordMainFailure, revertLanded } from "./revert";
 import { regressionInboxId, regressionPausePrefix, revertBlocked } from "./revert-blocked";
 import {
@@ -73,6 +74,8 @@ export async function advanceBuilding(
       ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
     return loop;
   }
+  const repair = await retryLostCiRepair(ctx, project, loop, item, s);
+  if (repair) return repair;
   const fixAt = item.attempts > 0 ? item.nudges[`fix_${item.attempts}`] : undefined;
   // After a fix request, wait until the builder has taken a turn since.
   if (fixAt && Date.parse(s.updatedAt) <= Date.parse(fixAt) && s.status === "idle") return loop;

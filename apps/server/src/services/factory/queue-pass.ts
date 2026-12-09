@@ -121,6 +121,7 @@ export async function advanceQueue(
     }
     // Still unsettled after a merge: so are the PRs behind it. The next tick carries on.
     if (step.did === "unsettled" && pass.merges > 0) break;
+    if (step.did === "review_pending") continue;
     if (oneAtATime(ctx, project, loop)) {
       waitInLine(ctx, queue, n + 1);
       break;

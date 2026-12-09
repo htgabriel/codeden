@@ -8,6 +8,7 @@ import { prGone } from "./pr-gone";
 import { fixPrompt, tooLargePrompt } from "./prompts";
 import { MERGE_QUEUED } from "./queue";
 import { repairSlot } from "./rebase";
+import { ciRepairIntent, clearCiRepairIntent } from "./repair-dispatch";
 import { reviseRoundsAllowed } from "./rereview";
 import { revertBlocked } from "./revert-blocked";
 
@@ -87,6 +88,7 @@ export async function handleFailure(
       return loop;
     }
     const at = ctx.now().toISOString();
+    const dispatch = ciRepairIntent(ctx, item, builder, conflictsWith);
     ctx.store.updateItem(item.id, (i) => {
       const { ready: _ready, [MERGE_QUEUED]: _queued, ...nudges } = i.nudges;
       return {
@@ -98,11 +100,13 @@ export async function handleFailure(
         nudges: {
           ...nudges,
           [`fix_${i.attempts + 1}`]: at,
+          ...dispatch,
           ...(i.reviewerSessionId ? { rereview_pending: at } : {}),
         },
       };
     });
     await ctx.sessions.message(builder.id, fixPrompt(item, failed, conflictsWith));
+    clearCiRepairIntent(ctx, item.id);
     return loop;
   }
   if (failed.length > 0 && failed.every(notAuthorFixable)) return ciNeverStarted(ctx, loop, item);
