@@ -167,6 +167,7 @@ function work(w: FixtureWorkItem, limits?: Pick<FactoryLimits, "itemBudget">): F
     ownedPr:
       OWNING.includes(w.stage) && (w.pr?.state === "open" || w.pr?.state === "draft") ? w.pr : null,
     recovering: w.stage === "failed" && w.failureKind === "infrastructure",
+    readyForManualMerge: w.stage === "verifying" && w.step === "merge",
     checks: w.checks ?? null,
     stepSince: since,
     mergedAt: w.stage === "merged" || w.stage === "watching" ? since : null,

@@ -87,6 +87,15 @@ function chooseReviewer(
   });
 }
 
+async function priorReviewContext(ctx: FactoryContext, project: Project, pr: FactoryPr) {
+  if (!pr.headSha || !ctx.github.priorReviewContext) return "";
+  return ctx.github.priorReviewContext(project.id, pr.ref.number, pr.headSha).catch(() => "");
+}
+
+function withThreadContext(prompt: string, context: string) {
+  return context ? `${prompt}\n\n${context}` : prompt;
+}
+
 /** Start a reviewer session for the item (the whole review, or the brief given). */
 async function startReviewer(
   ctx: FactoryContext,
@@ -112,6 +121,7 @@ async function startReviewer(
     mayAutoMerge(item, project.factoryLimits),
     text,
     text ? undefined : await briefLessons(ctx, item),
+    await priorReviewContext(ctx, project, pr),
   );
   if (res.status !== "started") return { status: res.status };
   return { sessionId: res.sessionId, provider: choice.provider, note: choice.note };
@@ -179,7 +189,11 @@ export async function ensureReviewer(
         { touch: false },
       );
     }
-    await ctx.sessions.message(item.reviewerSessionId, reReviewPrompt(item));
+    const priorThreads = await priorReviewContext(ctx, project, pr);
+    await ctx.sessions.message(
+      item.reviewerSessionId,
+      withThreadContext(reReviewPrompt(item), priorThreads),
+    );
     return ctx.store.updateItem(item.id, (i) => {
       const { rereview_pending: _p, ...rest } = i.nudges;
       const at = ctx.now().toISOString();
@@ -242,7 +256,8 @@ async function requestRecheck(
       const note = `${why}: waiting for a free agent to ${job}`;
       return ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
     }
-    await ctx.sessions.message(reviewer.id, prompt(false));
+    const priorThreads = await priorReviewContext(ctx, project, pr);
+    await ctx.sessions.message(reviewer.id, withThreadContext(prompt(false), priorThreads));
     return ctx.store.updateItem(item.id, (i) => {
       const { reviewer: _nudged, ...nudges } = i.nudges;
       return {

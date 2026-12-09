@@ -196,3 +196,39 @@ it("waits after a green rollup when required CI did not actually succeed on this
   await tick();
   expect(item(id).note).toContain("Ready to merge");
 });
+
+it("shows ready in neither panel nor Inbox until the last conversation really clears", async () => {
+  env = createFactoryEnv();
+  const readThreads = vi.fn().mockResolvedValue([
+    { path: "src/counter.ts", line: 11, url: "https://github.com/acme/app/pull/1#discussion_r111" },
+    { path: "src/counter.ts", line: 20, url: "https://github.com/acme/app/pull/1#discussion_r112" },
+  ]);
+  Object.assign(env.gh, {
+    formalReviewRequired: () => true,
+    confirmFormalReview: vi.fn(async () => {}),
+    requiredCiBlocker: vi.fn().mockResolvedValue(null),
+    unresolvedReviewThreads: readThreads,
+  });
+  await enable("software_factory", { autoMerge: false });
+  const { id } = await verifying("success");
+  await review(id);
+  await tick();
+  const status = () => env.factory.status(env.project.id);
+  const inbox = () => env.inbox.find(`inbox:factory-ready:${id}`);
+  expect((await status()).inProgress.find((work) => work.id === id)).toMatchObject({
+    readyForManualMerge: false,
+    note: expect.stringContaining("2 unresolved"),
+  });
+  expect((await status()).pullRequests.find((pr) => pr.itemId === id)?.state).toBe("checking");
+  expect(inbox()?.status).not.toBe("open");
+
+  readThreads.mockResolvedValue([]);
+  await tick();
+  expect((await status()).inProgress.find((work) => work.id === id)?.readyForManualMerge).toBe(
+    true,
+  );
+  expect((await status()).pullRequests.find((pr) => pr.itemId === id)?.state).toBe(
+    "waiting_for_you",
+  );
+  expect(inbox()?.status).toBe("open");
+});

@@ -25,6 +25,16 @@ function ciState(item: FactoryItem): FactoryPrState {
     : "checking";
 }
 
+/** State recorded by the same final gate that created the manual-merge Inbox card. */
+export function readyForManualMerge(item: FactoryItem): boolean {
+  return (
+    item.stage === "verifying" &&
+    item.pr?.state === "open" &&
+    Boolean(item.nudges.ready) &&
+    checksPassed(item)
+  );
+}
+
 /** The state of an item's PR, given its place in the merge queue (null: not queued). */
 export function prState(item: FactoryItem, project: Project, queued: boolean): FactoryPrState {
   switch (item.stage) {
@@ -34,7 +44,7 @@ export function prState(item: FactoryItem, project: Project, queued: boolean): F
         if (isUpdating(item)) return "updating";
         return checksPassed(item) ? "queued" : ciState(item);
       }
-      if (checksPassed(item) && !mayAutoMerge(item, project.factoryLimits))
+      if (readyForManualMerge(item) && !mayAutoMerge(item, project.factoryLimits))
         return "waiting_for_you";
       return ciState(item);
     case "backlog":

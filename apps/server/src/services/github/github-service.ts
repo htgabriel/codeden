@@ -276,15 +276,17 @@ export class GithubService {
     const { projectId, number } = this.parsePrId(prId);
     const repo = this.githubRepo(projectId);
     const pr = await refreshPr(this.prDeps(), projectId, repo, number);
-    const [info, files, threads] = await Promise.all([
+    const formalHead =
+      opts.reviewThreads !== false && pr.state === "open" && formalReviewRepository(repo)
+        ? pr.headSha
+        : null;
+    const [info, files, threads, formalBlocker] = await Promise.all([
       readPrInfo(this.client, repo, number),
       this.prFiles.get(repo, number, pr),
-      opts.reviewThreads !== false &&
-      pr.state === "open" &&
-      pr.headSha &&
-      formalReviewRepository(repo)
-        ? readReviewThreads(this.client, repo, number, pr.headSha).catch(() => null)
+      formalHead
+        ? readReviewThreads(this.client, repo, number, formalHead).catch(() => null)
         : undefined,
+      formalHead ? this.formalCiApprovalBlocker(repo, number, formalHead) : null,
     ]);
     return {
       ...pr,
@@ -295,6 +297,14 @@ export class GithubService {
       mergeState: PrMergeState.parse(info.mergeableState),
       ...(threads !== undefined
         ? { unresolvedReviewThreads: info.headSha === pr.headSha ? threads : null }
+        : {}),
+      ...(formalHead
+        ? {
+            formalMergeBlocker:
+              info.headSha === formalHead
+                ? (formalBlocker?.message ?? null)
+                : "The PR head changed while checking merge readiness",
+          }
         : {}),
       files: files.map(withoutPatch),
     };
@@ -307,6 +317,17 @@ export class GithubService {
     const info = await readPrInfo(this.client, repo, number);
     const files = await this.prFiles.get(repo, number, info);
     return { headSha: info.headSha, changedFiles: info.changedFiles, files };
+  }
+
+  private async formalCiApprovalBlocker(repo: GitHubRepo, number: number, sha: string) {
+    const ci = await readRequiredCiBlocker(this.client, repo, number, sha).catch(
+      () => "Could not verify required GitHub CI",
+    );
+    if (ci) return { message: ci, code: "required_ci_blocked" };
+    const approval = await readFormalApprovalBlocker(this.client, repo, number, sha).catch(
+      () => "Could not verify formal GitHub approval",
+    );
+    return approval ? { message: approval, code: "formal_approval_blocked" } : null;
   }
 
   /** Merge a PR (squash by default); the merge follow-up runs from the `pr.merged` event. */
@@ -329,14 +350,8 @@ export class GithubService {
           blocker ?? "Could not pin the GitHub pull request head",
           "review_conversations_blocked",
         );
-      const ci = await readRequiredCiBlocker(this.client, repo, number, sha).catch(
-        () => "Could not verify required GitHub CI",
-      );
-      if (ci) throw conflict(ci, "required_ci_blocked");
-      const approval = await readFormalApprovalBlocker(this.client, repo, number, sha).catch(
-        () => "Could not verify formal GitHub approval",
-      );
-      if (approval) throw conflict(approval, "formal_approval_blocked");
+      const formalBlocker = await this.formalCiApprovalBlocker(repo, number, sha);
+      if (formalBlocker) throw conflict(formalBlocker.message, formalBlocker.code);
     }
     const res = await this.client.run((octokit) =>
       octokit.rest.pulls.merge({
