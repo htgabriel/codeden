@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GithubFactoryPort } from "../src/services/factory/github-port";
 import { EVIDENCE_BRANCH } from "../src/services/github/evidence";
 import { pullRequestBody } from "../src/services/github/pull-requests";
 import { createGithubEnv, type GithubEnv } from "./support/github-env";
@@ -146,6 +147,40 @@ describe("attach evidence", () => {
     await env.service.attachEvidence(session.id, { files: [{ path: "shot.png" }] });
     const next = env.gh.gitData.refs.get(`refs/heads/${EVIDENCE_BRANCH}`) ?? "";
     expect(env.gh.gitData.commits.get(next)?.parents).toEqual([commitSha]);
+  });
+
+  it("recognizes PNG evidence published under an extensionless artifact name", async () => {
+    const session = env.addSession();
+    const pr = await env.service.createPullRequest(session.id, { title: "fix: UI" });
+    const port = new GithubFactoryPort(env.service);
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jxioAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const screenshot = env.artifacts.save({
+      bytes: png,
+      name: "capture.png",
+      mediaType: "image/png",
+      kind: "file",
+      projectId: P,
+      sessionId: session.id,
+    });
+    writeFileSync(join(env.dir, "report"), "not an image");
+    writeFileSync(join(env.dir, "truncated"), png.subarray(0, 8));
+    const plain = await env.service.attachEvidence(session.id, {
+      files: [{ path: "report" }, { path: "truncated" }],
+    });
+    expect(plain.files.map((file) => file.name)).toEqual(["report", "truncated"]);
+    expect(await port.evidence(P, pr.number, null)).toMatchObject({ screenshots: false });
+
+    const result = await env.service.attachEvidence(session.id, {
+      files: [{ artifactId: screenshot.id, name: "season-awards", caption: "Season awards" }],
+    });
+    expect(result.files[0]?.name).toBe("season-awards.png");
+    expect(env.gh.issues.get(pr.number)?.comments.at(-1)?.body).toContain(
+      `![Season awards](${result.files[0]?.url})`,
+    );
+    expect(await port.evidence(P, pr.number, null)).toMatchObject({ screenshots: true });
   });
 
   it("refuses files outside the worktree and needs a target", async () => {
