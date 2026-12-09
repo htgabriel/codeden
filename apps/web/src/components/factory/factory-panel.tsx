@@ -114,9 +114,7 @@ export function FactoryPanel({ project }: { project: Project }) {
 
   if (!f) return <Skeleton className="h-72 w-full rounded-xl" />;
   const stopped = f.killSwitch || f.globalKillSwitch || f.loopState === "stopped";
-  const readyCount = f.inProgress.filter(
-    (w) => w.step === "merge" && w.stage === "verifying",
-  ).length;
+  const readyCount = f.inProgress.filter((w) => w.readyForManualMerge).length;
   const budgetUsd = f.limits.dailyBudget.usd;
   const budgetTokens = f.limits.dailyBudget.tokens;
 

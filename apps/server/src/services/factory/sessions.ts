@@ -303,6 +303,7 @@ export class FactorySessions {
     text?: string,
     /** The project's lessons for the whole review's brief (`lessons.ts`). */
     lessons: BriefLessons = NO_LESSONS,
+    priorThreads = "",
   ): Promise<StartSessionResponse> {
     const builder = item.builderSessionId
       ? this.deps.repo.find(item.builderSessionId)?.session
@@ -332,7 +333,11 @@ export class FactorySessions {
       title: `Review: ${item.title}`.slice(0, 200),
       issue: item.issue ?? undefined,
       workspace,
-      input: brief(text ?? reviewerPrompt(item, vision, note, localBase, autoMerge, lessons)),
+      input: brief(
+        [text ?? reviewerPrompt(item, vision, note, localBase, autoMerge, lessons), priorThreads]
+          .filter(Boolean)
+          .join("\n\n"),
+      ),
     });
   }
 

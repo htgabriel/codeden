@@ -1,10 +1,11 @@
-import { type GithubPrDetails, githubPrId, type InboxItem } from "@codeden/contracts";
+import { githubPrId, type InboxItem } from "@codeden/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ExternalLink, Eye, GitMerge, GitPullRequest, Play, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { SPOT_CHECKS_ANCHOR } from "@/components/factory/spot-checks";
 import { ChecksBadge, ReviewDecisionBadge } from "@/components/github/github-bits";
+import { prMergeBlocker } from "@/components/github/merge-readiness";
 import { Button } from "@/components/ui/button";
 import { useClient } from "@/lib/api";
 import { useTranslation } from "@/lib/i18n";
@@ -12,25 +13,10 @@ import { platform } from "@/lib/platform";
 import { useLayoutStore } from "@/stores/layout";
 import { RunFailedActions } from "./run-failed-actions";
 
+export const inboxMergeBlocker = prMergeBlocker;
+
 const prIdOf = (item: InboxItem) =>
   item.projectId && item.pr ? githubPrId(item.projectId, item.pr.number) : null;
-
-export function inboxMergeBlocker(pr: GithubPrDetails | undefined) {
-  if (!pr) return "checkingMerge";
-  if (pr.state !== "open") return "prNotOpen";
-  if (pr.mergeable === "conflicting" || pr.mergeState === "dirty") return "fixConflicts";
-  if (pr.reviewDecision === "changes_requested") return "fixReview";
-  if (pr.reviewDecision === "review_required") return "awaitReview";
-  if (pr.checks.state === "failure" || pr.mergeState === "unstable") return "fixChecks";
-  if (pr.checks.state === "pending") return "awaitChecks";
-  if (pr.mergeState === "behind") return "updateBase";
-  if (pr.unresolvedReviewThreads === null) return "reviewThreadsUnavailable";
-  if (pr.unresolvedReviewThreads?.length) return "openReviewThreads";
-  if (pr.mergeState === "blocked") return "repoRules";
-  if (!pr.headSha || (pr.mergeState !== "clean" && pr.mergeState !== "has_hooks"))
-    return "checkingMerge";
-  return null;
-}
 
 /** Only link to a review comment on this pull request, not to arbitrary provider URLs. */
 function reviewThreadLink(prUrl: string, commentUrl: string | null): string | null {
@@ -77,7 +63,9 @@ export function PrReviewStatus({ item }: { item: InboxItem }) {
   return (
     <div className="mt-2 space-y-2">
       <p className="text-[13px] text-muted-foreground" data-testid="inbox-merge-status">
-        {t(`inbox.actions.${blocker ?? "mergeAvailable"}`)}
+        {blocker === "repoRules" && data?.formalMergeBlocker
+          ? data.formalMergeBlocker
+          : t(`inbox.actions.${blocker ?? "mergeAvailable"}`)}
       </p>
       {threadLocations.size > 0 && (
         <ul className="space-y-1 text-2xs text-muted-foreground">

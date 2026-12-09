@@ -20,7 +20,7 @@ import { takenIn } from "./intake";
 import { itemCosts } from "./item-cost";
 import { lessonsInForce } from "./lessons";
 import { localDay, queueOrder } from "./policy";
-import { ownedPr, pullRequests } from "./pr-status";
+import { ownedPr, pullRequests, readyForManualMerge } from "./pr-status";
 import { recoverable } from "./recover";
 import { scoutNowBlocker, scoutNowFacts } from "./scout";
 import { isBusy } from "./sessions";
@@ -66,6 +66,7 @@ export function workItem(
     finishedAt: i.finishedAt,
     ownedPr: owned,
     recovering: recoverable(i),
+    readyForManualMerge: readyForManualMerge(i),
     checks:
       i.checks.length === 0
         ? null

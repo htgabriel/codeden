@@ -1,5 +1,6 @@
 import type { ReviewVerdict } from "@codeden/contracts";
 import type { Octokit } from "@octokit/rest";
+import { resolveVerifiedReviewThreads } from "../github/verified-review-threads";
 
 type Repo = { owner: string; repo: string };
 
@@ -59,7 +60,8 @@ export async function submitFormalReview(
       !verdict.vision.aligned ||
       (!verdict.tests.adequate && !verdict.tests.notNeeded) ||
       verdict.criteria.some((criterion) => !criterion.met) ||
-      verdict.security.concerns.length > 0)
+      verdict.security.concerns.length > 0 ||
+      verdict.inlineComments?.some((finding) => finding.blocking === true))
   ) {
     throw new Error("Approval has unresolved blocking findings");
   }
@@ -90,26 +92,36 @@ export async function submitFormalReview(
   // Re-read after a network failure or restart before sending anything again.
   const last = await latestFormalReview(client, repo, number, sha, login);
   if (options && last) return;
-  if (last?.state === state) return;
+  const resolveVerified = async () => {
+    // Request-only reviews lack verified prior-thread context and must not resolve threads.
+    if (!options && event === "APPROVE" && verdict.verifiedThreads?.length)
+      await resolveVerifiedReviewThreads(client, repo, number, sha, login, verdict.verifiedThreads);
+  };
+  if (last?.state === state) return resolveVerified();
   if (last?.state === "DISMISSED" || (last && event === "APPROVE"))
     throw new Error("An existing review on this commit needs a human decision");
 
   // An approval is not a request to resolve a conversation. Keep the same text and location
   // in the summary; findings that require changes still belong to REQUEST_CHANGES on the diff.
-  const suggestions = (verdict.inlineComments ?? []).map(
-    ({ path, line, side, body }) => `- ${path}:${line} (${side})\n\n${body}`,
-  );
-  const body =
-    event === "APPROVE" && suggestions.length
-      ? `${verdict.summary}\n\n### Review comments (file and line references)\n\n${suggestions.join("\n\n")}`
-      : verdict.summary;
+  const findings = verdict.inlineComments ?? [];
+  const suggestions = findings
+    .filter((finding) => event === "APPROVE" || finding.blocking === false)
+    .map(({ path, line, side, body }) => `- ${path}:${line} (${side})\n\n${body}`);
+  const body = suggestions.length
+    ? `${verdict.summary}\n\n### Review comments (file and line references)\n\n${suggestions.join("\n\n")}`
+    : verdict.summary;
   const created = (
     await client.rest.pulls.createReview({
       ...params,
       commit_id: sha,
       event,
       body,
-      comments: event === "APPROVE" ? [] : verdict.inlineComments,
+      comments:
+        event === "APPROVE"
+          ? []
+          : verdict.inlineComments
+              ?.filter((finding) => finding.blocking !== false)
+              .map(({ blocking: _blocking, ...comment }) => comment),
     })
   ).data;
   if (
@@ -118,4 +130,5 @@ export async function submitFormalReview(
     created.state !== state
   )
     throw new Error("GitHub did not confirm the expected review");
+  await resolveVerified();
 }

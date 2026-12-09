@@ -28,6 +28,15 @@ describe("Inbox merge availability", () => {
     expect(inboxMergeBlocker({ ...clean, mergeState: "blocked" })).toBe("repoRules");
   });
 
+  it("does not trust GitHub's clean rollup over the server's current-head formal gates", () => {
+    expect(
+      inboxMergeBlocker({
+        ...clean,
+        formalMergeBlocker: "Waiting for formal GitHub approval on the current commit",
+      }),
+    ).toBe("repoRules");
+  });
+
   it("waits for a known merge state and allows an approved clean PR", () => {
     expect(inboxMergeBlocker(undefined)).toBe("checkingMerge");
     expect(inboxMergeBlocker({ ...clean, mergeState: "unknown" })).toBe("checkingMerge");
