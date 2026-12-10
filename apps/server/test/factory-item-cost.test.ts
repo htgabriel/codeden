@@ -257,6 +257,8 @@ describe("the per-item spend cap (#325)", () => {
 
     env.factory.retry(env.project.id, id, "rereview");
     expect(env.inbox.find(stuckInboxId(id))?.status).toBe("resolved");
+    const budgetNotice = env.notices.find((n) => n.id === `factory.stuck:${id}`);
+    expect(budgetNotice?.target).toBe("pm");
     pr.checks = "failure";
     const messages = env.messages.length;
     await tick();
@@ -269,6 +271,19 @@ describe("the per-item spend cap (#325)", () => {
       pr: { number: pr.ref.number },
       body: expect.stringMatching(/CI failed.*builder session is stopped.*same PR/s),
     });
+
+    const ciNotices = () => env.notices.filter((n) => JSON.stringify(n.data).includes("CI repair"));
+    const [firstCiNotice] = ciNotices();
+    expect(firstCiNotice).toMatchObject({ target: "pm" });
+    expect(firstCiNotice?.id).not.toBe(budgetNotice?.id);
+    readAgainSoon(id);
+    await tick();
+    expect(ciNotices()).toHaveLength(1);
+
+    // A second explicit retry on the same red head must use the same persistent notice key.
+    env.factory.retry(env.project.id, id, "rereview");
+    await tick();
+    expect(ciNotices().map((n) => n.id)).toEqual([firstCiNotice?.id, firstCiNotice?.id]);
 
     env.gh.rebase(pr, "fixed-after-ci", "success");
     readAgainSoon(id);

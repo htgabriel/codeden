@@ -7,7 +7,7 @@ import { failItem, markStuck } from "./outcomes";
 import { prGone } from "./pr-gone";
 import { fixPrompt, tooLargePrompt } from "./prompts";
 import { MERGE_QUEUED } from "./queue";
-import { repairSlot } from "./rebase";
+import { repairSlot, trackedHead } from "./rebase";
 import { reviseRoundsAllowed } from "./rereview";
 import { revertBlocked } from "./revert-blocked";
 import { raiseStuck } from "./stuck";
@@ -131,6 +131,8 @@ export async function handleFailure(
       ctx.store.item(item.id) ?? item,
       `${reason}. Automatic CI repair did not start because ${why}`,
       "Review the failing checks and fix them on the same PR, or close it if it should not proceed.",
+      // Keep the Inbox slot, but give the PM a fresh notice after a different kind of stop.
+      `factory.ci-repair-blocked:${item.id}:${item.pr?.number}:${trackedHead(item) ?? "unknown"}`,
     );
   }
   if (item.pr) {
