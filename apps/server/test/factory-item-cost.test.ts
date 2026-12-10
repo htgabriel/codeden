@@ -244,6 +244,38 @@ describe("the per-item spend cap (#325)", () => {
     expect(item(id).reviewerSessionId).toBeTruthy();
   });
 
+  it("alerts on failed CI after a budget retry when the builder remains stopped", async () => {
+    env = capped({ usd: 5 });
+    await enable();
+    const { id, pr, builder } = await verifying("pending");
+    await env.setStatus(builder, "running");
+    env.spendOn(builder, 6, { ts: daysAgo(1) });
+    await tick();
+    expect(item(id)).toMatchObject({ stage: "failed", failureKind: "stuck" });
+    expect(env.repo.get(builder).status).toBe("stopped");
+    expect(env.inbox.find(stuckInboxId(id))?.status).toBe("open");
+
+    env.factory.retry(env.project.id, id, "rereview");
+    expect(env.inbox.find(stuckInboxId(id))?.status).toBe("resolved");
+    pr.checks = "failure";
+    const messages = env.messages.length;
+    await tick();
+
+    expect(item(id)).toMatchObject({ stage: "failed", failureKind: "checks", attempts: 0 });
+    expect(env.messages.slice(messages).some((m) => m.sessionId === builder)).toBe(false);
+    expect(env.inbox.find(stuckInboxId(id))).toMatchObject({
+      status: "open",
+      notify: "needs_you",
+      pr: { number: pr.ref.number },
+      body: expect.stringMatching(/CI failed.*builder session is stopped.*same PR/s),
+    });
+
+    env.gh.rebase(pr, "fixed-after-ci", "success");
+    readAgainSoon(id);
+    await tick();
+    expect(item(id)).toMatchObject({ stage: "verifying", pr: { number: pr.ref.number } });
+    expect(env.inbox.find(stuckInboxId(id))?.status).toBe("resolved");
+  });
   /** Verification whose review turn takes the item over its $5.00 cap ($4.70 + $0.40). */
   async function reviewedOverCap(checks: "success" | "pending", verdict = APPROVE) {
     env = capped({ usd: 5 });
