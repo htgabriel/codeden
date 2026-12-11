@@ -7,9 +7,10 @@ import { failItem, markStuck } from "./outcomes";
 import { prGone } from "./pr-gone";
 import { fixPrompt, tooLargePrompt } from "./prompts";
 import { MERGE_QUEUED } from "./queue";
-import { repairSlot } from "./rebase";
+import { repairSlot, trackedHead } from "./rebase";
 import { reviseRoundsAllowed } from "./rereview";
 import { revertBlocked } from "./revert-blocked";
+import { raiseStuck } from "./stuck";
 
 /**
  * Failed merge checks (§10.1, Review and revise): a revise round when one is allowed, the
@@ -112,7 +113,28 @@ export async function handleFailure(
     const why = `its merge checks failed (${reason})`;
     return revertBlocked(ctx, project, loop, item, why);
   }
-  const next = failItem(ctx, loop, item, reason);
+  // A real red CI with no safe repair turn needs a person even before the loop's pause limit.
+  // Keep the checks failure (and its streak), and use the PR's existing actionable Inbox slot.
+  const blockedCi = ciRed && item.pr?.state === "open";
+  const next = failItem(ctx, loop, item, reason, { notify: !blockedCi });
+  if (blockedCi) {
+    const why =
+      item.review?.verdict === "reject"
+        ? "the reviewer rejected the change"
+        : !builder
+          ? "no builder session is available"
+          : builder.status === "stopped"
+            ? "the builder session is stopped"
+            : "the revise round limit was reached";
+    raiseStuck(
+      ctx,
+      ctx.store.item(item.id) ?? item,
+      `${reason}. Automatic CI repair did not start because ${why}`,
+      "Review the failing checks and fix them on the same PR, or close it if it should not proceed.",
+      // Keep the Inbox slot, but give the PM a fresh notice after a different kind of stop.
+      `factory.ci-repair-blocked:${item.id}:${item.pr?.number}:${trackedHead(item) ?? "unknown"}`,
+    );
+  }
   if (item.pr) {
     await ctx.github
       .comment(

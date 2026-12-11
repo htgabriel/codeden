@@ -59,6 +59,7 @@ export function raiseStuck(
   reason: string,
   /** What a person can do about it. */
   action: string,
+  noticeId = `factory.stuck:${item.id}`,
 ): void {
   const pr = item.pr ?? item.rebuiltFrom;
   const what = `"${item.title}"${pr ? ` (#${pr.number})` : ""}`;
@@ -83,7 +84,7 @@ export function raiseStuck(
     });
   }
   factoryNotice(ctx, {
-    id: `factory.stuck:${item.id}`,
+    id: noticeId,
     projectId: item.projectId,
     target: "pm",
     event: "failed",
