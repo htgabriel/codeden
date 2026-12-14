@@ -91,6 +91,7 @@ function issueBlock(item: FactoryItem): string {
 
 /** What every builder does once the change is written. */
 const PR_STEPS = [
+  "- Before submitting, fetch the latest default branch. If it moved during your build, check whether the new commits conflict with your edits. Integrate only when needed, keeping both sides’ intent. Never discard edits or force-push.",
   "- Run the project's tests and linters until they pass.",
   "- Commit, then open the pull request with `create_pull_request` (it links the issue with `Fixes #N`). Its body must include a `## Test results` section: the commands you ran and what passed.",
   "- Attach the raw test output with `attach_evidence` (`testOutput`).",
@@ -117,6 +118,11 @@ const WORK_RULES = [
   CODEDEN_HOME_RULE,
 ];
 
+/** What looks at the builder's pull request next; reviews can be off in the settings. */
+function checkedNext(what: "fix" | "feature"): string {
+  return `The merge checks, and an independent reviewer unless reviews are turned off, check the ${what} next. Anything they ask to change comes back to you.`;
+}
+
 /** Step 2 of a bug: the fix, after the reproduction. */
 export function fixStep(item: FactoryItem): string {
   const test = item.investigation?.testPath ? ` (\`${item.investigation.testPath}\`)` : "";
@@ -132,7 +138,7 @@ export function fixStep(item: FactoryItem): string {
     "",
     ...PR_STEPS,
     "- In `## Test results`, show the reproduction failing before your fix and passing after it.",
-    "An independent reviewer checks the fix next. If it asks for changes, they come back to you.",
+    checkedNext("fix"),
   ].join("\n");
 }
 
@@ -148,7 +154,7 @@ export function implementStep(item: FactoryItem): string {
     "",
     "- Add or update tests that prove every criterion, and update the docs the feature changes.",
     ...PR_STEPS,
-    "An independent reviewer checks the feature next. If it asks for changes, they come back to you.",
+    checkedNext("feature"),
   ]
     .filter((l) => l !== "")
     .join("\n");

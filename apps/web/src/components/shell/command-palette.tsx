@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import {
   ArrowRightLeft,
   Bot,
+  Brain,
   FolderPlus,
   GitFork,
   Inbox,
@@ -174,9 +175,15 @@ export function CommandPalette() {
   const toggleTheme = useThemeStore((s) => s.toggle);
   // The session page that's open, if any: "Make an automation from this session…" and "Fork this
   // session" act on it.
-  const { sessionId } = useParams({ strict: false }) as { sessionId?: string };
+  const { sessionId, projectId } = useParams({ strict: false }) as {
+    sessionId?: string;
+    projectId?: string;
+  };
   const current = sessionId ? data?.sessions.find((s) => s.id === sessionId) : undefined;
   const automationSource = current && canMakeAutomation(current) ? current : undefined;
+  // "Memory" opens the project on screen (a project page, or the open session's), else the first.
+  const activeProject =
+    data?.projects.find((p) => p.id === (projectId ?? current?.projectId)) ?? data?.projects[0];
 
   const run = (fn: () => void) => () => {
     setOpen(false);
@@ -290,19 +297,25 @@ export function CommandPalette() {
             <Row
               icon={<MessageSquarePlus />}
               label="New session…"
-              onSelect={run(
-                () =>
-                  data?.projects[0] &&
-                  navigate({
-                    to: "/projects/$projectId/new",
-                    params: { projectId: data.projects[0].id },
-                  }),
+              onSelect={run(() =>
+                activeProject
+                  ? navigate({
+                      to: "/projects/$projectId/new",
+                      params: { projectId: activeProject.id },
+                    })
+                  : useUiStore.getState().setAddProjectOpen(true),
               )}
             />
             <Row
               icon={<FolderPlus />}
               label="Add project…"
               onSelect={run(() => useUiStore.getState().setAddProjectOpen(true))}
+            />
+            <Row
+              icon={<PanelLeft />}
+              label={layout.focusMode ? "Exit focus mode" : "Focus mode"}
+              keys="focusMode"
+              onSelect={run(layout.toggleFocus)}
             />
             <Row
               icon={<PanelLeft />}
@@ -335,9 +348,26 @@ export function CommandPalette() {
               onSelect={run(() => useUiStore.getState().setShortcutsOpen(true))}
             />
             <Row
+              icon={<Brain />}
+              label="Memory"
+              hint={
+                activeProject
+                  ? `${activeProject.name}: AGENTS.md, CLAUDE.md…`
+                  : "AGENTS.md, CLAUDE.md…"
+              }
+              onSelect={run(() =>
+                activeProject
+                  ? navigate({
+                      to: "/projects/$projectId/memory",
+                      params: { projectId: activeProject.id },
+                    })
+                  : navigate({ to: "/memory" }),
+              )}
+            />
+            <Row
               icon={<SlidersHorizontal />}
               label="Agent configuration"
-              hint="Memory, skills, subagents, MCP"
+              hint="Skills, subagents, MCP, hooks"
               onSelect={run(() => navigate({ to: "/agents" }))}
             />
             <Row

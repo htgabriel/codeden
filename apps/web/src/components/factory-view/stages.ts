@@ -5,6 +5,7 @@ import {
   type FactoryWorkItem,
   factoryNeed,
   factoryNeedLabel,
+  REVIEWS_OFF_HINT,
   type SessionStatus,
 } from "@codeden/contracts";
 import { stepLabel } from "@/components/factory/meta";
@@ -50,6 +51,13 @@ export const VIEW_STAGES = [
 ] as const;
 
 export type ViewStageId = (typeof VIEW_STAGES)[number]["id"];
+
+/**
+ * The Reviewing stage's help while reviews are off in the settings (`reviewsEnabled`): no agent
+ * reviews there, but pull requests still wait in it for CI and the automatic merge checks, so
+ * only its heading is greyed out.
+ */
+export const REVIEWING_OFF_HINT = `${REVIEWS_OFF_HINT} Pull requests wait here for CI and the automatic merge checks only.`;
 
 /**
  * Where a card is drawn: a pipeline stage, or the lane of work that waits on a person (whatever
@@ -160,7 +168,7 @@ function ownsOpenPr(w: FactoryWorkItem, pr: FactoryPrEntry | null): boolean {
 }
 
 /**
- * Stuck: it already used its rebuild, or CI can never run, so it needs a person. The PR list's
+ * Stuck: it already used its rebuild or required checks remain blocked, so it needs a person. The PR list's
  * state says so when it lists the item; otherwise the item's failure kind does.
  */
 function isStuck(w: FactoryWorkItem, pr: FactoryPrEntry | null): boolean {
@@ -187,6 +195,7 @@ export function needOf(
     now,
     ownsOpenPr: ownsOpenPr(w, pr),
     recovering: w.recovering,
+    stoppedOnPurpose: w.stoppedOnPurpose,
     prWaitsForYou: pr?.state === "waiting_for_you",
     agentWaiting: session?.status === "waiting",
     specPending: w.specApproval === "pending",

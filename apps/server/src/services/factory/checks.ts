@@ -1,12 +1,13 @@
-import type {
-  FactoryLimits,
-  FactoryTuning,
-  MergeCheck,
-  MergeCheckName,
-  MergeCheckState,
-  ProtectedAreas,
-  ReviewVerdict,
-  WorkType,
+import {
+  type FactoryLimits,
+  type FactoryTuning,
+  type MergeCheck,
+  type MergeCheckName,
+  type MergeCheckState,
+  type ProtectedAreas,
+  REVIEW_OFF_DETAIL,
+  type ReviewVerdict,
+  type WorkType,
 } from "@codeden/contracts";
 import type { FactoryPr } from "./github-port";
 import {
@@ -40,6 +41,12 @@ export interface CheckInputs {
   reviewer: string | null;
   /** The item's pipeline; a docs change that touches no code needs no agent review. */
   type: WorkType | null;
+  /**
+   * Reviews were off in the settings when the item reached review (`FactoryItem.agentReview`):
+   * the `review` check is skipped (`REVIEW_OFF_DETAIL`), and the tests and security checks judge
+   * without a reviewer. Absent or false: reviewed as usual.
+   */
+  reviewOff?: boolean;
   /** Screenshots attached; null when not looked up (no UI files). */
   evidence: boolean | null;
   /** Test output attached with `attach_evidence`; null when not looked up. */
@@ -52,6 +59,9 @@ export interface CheckInputs {
    * first saw the head); before that "no checks" counts as not reported yet.
    */
   ciTimedOut: boolean;
+  /** Only set after checking the target branch rules and active workflows. */
+  ciAbsent?: boolean;
+  ciWait?: string;
   /**
    * The PR's red CI fails only checks that fail on the default branch too (`inherited-ci.ts`):
    * the `ci` check waits with this detail instead of failing. Absent or null: judged as usual.
@@ -110,7 +120,7 @@ const NEVER_STARTED = "CI never started on ";
 /** Why the `ci` check failed when no CI ever reported on the head commit. */
 export function ciNeverStarted(headSha: string | null): string {
   const head = headSha ? headSha.slice(0, 7) : "the head commit";
-  return `${NEVER_STARTED}${head}: is the workflow disabled, or are GitHub Actions turned off for the repository? Fix that and re-run CI, or turn off "Require CI" in the factory settings`;
+  return `${NEVER_STARTED}${head}.`;
 }
 
 /** A failed check the author can't fix in code: CI that never started. */
@@ -136,6 +146,10 @@ export function docsOnly(pr: Pick<FactoryPr, "files" | "renamedFrom" | "changedF
   const all = changedPaths(pr);
   if (all.length === 0 || (pr.changedFiles ?? 0) > pr.files.length) return false;
   return all.every(isDocFile);
+}
+
+function lowerFirst(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 function list(items: string[], max = 5): string {
@@ -202,13 +216,11 @@ export function evaluateChecks(i: CheckInputs): { checks: MergeCheck[]; outcome:
         set("ci", "pending", "CI is running");
         break;
       case "none":
-        if (!i.tuning.requireCi) set("ci", "skipped", "No CI configured (not required)");
+        if (i.ciAbsent && !i.revert) set("ci", "skipped", "No CI configured for this pull request");
+        else if (i.ciWait) set("ci", "pending", i.ciWait);
+        else if (!i.tuning.requireCi && !i.revert) set("ci", "skipped", "No checks reported");
         else if (!i.ciTimedOut)
-          set(
-            "ci",
-            "pending",
-            `Waiting for CI to start on ${i.pr.headSha?.slice(0, 7) ?? "the head"}`,
-          );
+          set("ci", "pending", "Checking whether CI applies to this pull request");
         else set("ci", "fail", ciNeverStarted(i.pr.headSha));
         break;
     }
@@ -219,8 +231,15 @@ export function evaluateChecks(i: CheckInputs): { checks: MergeCheck[]; outcome:
   // The docs pipeline has no agent review (Implement docs change -> Merge), as long as the
   // change really is documentation only; config, manifests, lock files, workflows, tests and
   // code are reviewed like any other change.
-  const reviewed = !(i.type === "docs" && docsOnly(i.pr));
-  if (!reviewed)
+  const docs = i.type === "docs" && docsOnly(i.pr);
+  const reviewed = !docs && !i.reviewOff;
+  if (i.reviewOff)
+    set(
+      "review",
+      "skipped",
+      `${REVIEW_OFF_DETAIL}: no agent review, CI and the other checks decide`,
+    );
+  else if (docs)
     set("review", "skipped", "Docs-only change: the docs pipeline has no agent review");
   else if (!i.review)
     set("review", "pending", `Waiting for the review${i.reviewer ? ` (${i.reviewer})` : ""}`);
@@ -237,6 +256,15 @@ export function evaluateChecks(i: CheckInputs): { checks: MergeCheck[]; outcome:
 
   const tests = files.filter(isTestFile);
   if (code.length === 0) set("tests", "pass", "No code changed");
+  // No reviewer to judge that a change needs no tests: code comes with test changes.
+  else if (i.reviewOff)
+    set(
+      "tests",
+      tests.length ? "pass" : "fail",
+      tests.length
+        ? `${tests.length} test files changed`
+        : `Code changed but no test files were added or updated (${REVIEW_OFF_DETAIL.toLowerCase()}, so no reviewer can judge that none are needed)`,
+    );
   else if (!i.review)
     set(
       "tests",
@@ -284,13 +312,12 @@ export function evaluateChecks(i: CheckInputs): { checks: MergeCheck[]; outcome:
   if (i.auditConfigured && i.audit && !i.audit.ok)
     set("security", "fail", `Audit failed: ${i.audit.detail}`);
   else if (concerns.length > 0) set("security", "fail", `Reviewer: ${concerns.join("; ")}`);
-  else if (!reviewed && !(i.auditConfigured && !i.audit))
-    set(
-      "security",
-      "pass",
-      i.auditConfigured ? "Audit clean; docs-only change" : "Docs-only change",
-    );
-  else if ((i.auditConfigured && !i.audit) || !i.review)
+  else if (!reviewed && !(i.auditConfigured && !i.audit)) {
+    const why = i.reviewOff
+      ? `${REVIEW_OFF_DETAIL}: no reviewer security pass`
+      : "Docs-only change";
+    set("security", "pass", i.auditConfigured ? `Audit clean; ${lowerFirst(why)}` : why);
+  } else if ((i.auditConfigured && !i.audit) || !i.review)
     set(
       "security",
       "pending",

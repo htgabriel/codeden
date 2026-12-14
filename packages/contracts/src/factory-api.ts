@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { GitHubIssueRef, GitHubPrRef, Id, ProviderId, Timestamp } from "./common";
+import {
+  GitHubIssueRef,
+  GitHubPrRef,
+  Id,
+  ModelSpeed,
+  ProviderId,
+  ReasoningEffort,
+  Timestamp,
+} from "./common";
 import { AutonomyMode, FactoryLimits, FactoryLoopState, MergePath } from "./factory";
 import { FactoryItemCost } from "./factory-cost";
 import { DigestFollowUps, FactoryFollowUp, ReviewFollowUps } from "./factory-follow-ups";
@@ -24,6 +32,7 @@ import {
   WorkType,
 } from "./factory-pipeline";
 import { FactoryFailureKind, FactoryPrEntry } from "./factory-prs";
+import { DEFAULT_FIX_ROUNDS, DEFAULT_REVIEW_ROUNDS, withReviewRounds } from "./factory-reviews";
 import {
   DigestSpotChecks,
   FactorySpotChecks,
@@ -37,6 +46,22 @@ import {
  * `/api/.../factory`. Both modes are experimental. The pipelines themselves are in
  * `factory-pipeline.ts`.
  */
+
+/** Recent browser screenshots from the project's factory sessions, newest first.
+ * Image bytes stay behind the authenticated artifact route, including for archived sessions.
+ */
+export const FactoryScreenshots = z
+  .array(
+    z.object({
+      artifactId: Id,
+      sessionId: Id,
+      createdAt: Timestamp,
+      title: z.string(),
+      issueNumber: z.int().positive().nullable(),
+    }),
+  )
+  .max(24);
+export type FactoryScreenshots = z.infer<typeof FactoryScreenshots>;
 
 /** Modes in which the factory loop runs. */
 export const FACTORY_MODES = ["software_factory", "dark_factory"] as const satisfies AutonomyMode[];
@@ -199,6 +224,8 @@ export type ReviewVerdictSubmission = z.infer<typeof ReviewVerdictSubmission>;
 
 /** A work item of the factory loop. */
 export const FactoryItem = z.object({
+  /** Earlier GitHub issues this work needs to land first. */
+  dependsOn: z.array(z.int().positive()).max(12).optional(),
   id: Id,
   projectId: Id,
   /** `issue:<n>` once its issue exists (`factory:<slug>` before). */
@@ -237,6 +264,16 @@ export const FactoryItem = z.object({
   /** Set when the reviewer had to run on the author's provider. */
   reviewerNote: z.string().nullable(),
   review: ReviewVerdict.nullable(),
+  /**
+   * Whether this attempt has an agent review, decided from the settings (`reviewsEnabled`) when
+   * it reaches review (its first verification pass): `true` waits for the independent reviewer's
+   * approval, `false` goes to the merge checks without one (the `review` check is skipped with
+   * `REVIEW_OFF_DETAIL`). Null until it reaches review, and on items saved before reviews could
+   * be turned off (one with a reviewer or a verdict then counts as reviewed). Kept for the
+   * attempt, so a change to the setting only applies to work that hasn't reached review yet;
+   * Retry, a rebuild and a fresh review decide again.
+   */
+  agentReview: z.boolean().nullable().default(null),
   /**
    * Why its review's lessons weren't kept: someone the project doesn't trust commented on its
    * issue or pull request, or GitHub couldn't be read to tell. Null when they were kept, or when
@@ -342,8 +379,8 @@ export const LEGACY_SIZE_LIMITS = { maxChangedLines: 800, maxChangedFiles: 40 } 
 export const ReviewerFallback = z.enum(["builder", "any", "wait"]);
 export type ReviewerFallback = z.infer<typeof ReviewerFallback>;
 
-/** Knobs of the loop beyond the required limits; all have safe defaults. */
-export const FactoryTuning = z.object({
+/** The knobs of `FactoryTuning`, as stored today. */
+const FactoryTuningFields = z.object({
   /**
    * Largest change merged automatically: added + deleted lines, not counting lockfiles and
    * generated or vendored files. `null`: no limit.
@@ -351,12 +388,31 @@ export const FactoryTuning = z.object({
   maxChangedLines: z.int().positive().nullable().default(5_000),
   /** Most files changed (same files not counted). `null` (the default): no limit. */
   maxChangedFiles: z.int().positive().nullable().default(null),
-  /** CI must report and pass; a repository without CI cannot auto-merge. */
+  /** Wait for CI to report when configured. Reported checks always gate the merge. */
   requireCi: z.boolean().default(true),
   /** Security/dependency scan run in the builder's worktree (e.g. `pnpm audit --prod`). */
   auditCommand: z.string().min(1).nullable().default(null),
-  /** Revise rounds (failed review or merge checks) before an item fails. */
-  maxFixAttempts: z.int().nonnegative().default(2),
+  /**
+   * "Review pull requests" (`factory-reviews.ts`): an independent reviewer agent reviews each pull
+   * request, and its approval is a merge check. Off, or with `maxReviewRounds` at 0 (the same,
+   * see `reviewsEnabled`): pull requests go to the merge checks without an agent review; CI and
+   * the automatic checks still apply, and work by an untrusted author still waits for a person.
+   * Work already in review when reviews are turned off finishes its review, and turning them
+   * back on applies to work that hasn't reached review yet (`FactoryItem.agentReview`).
+   */
+  reviews: z.boolean().default(true),
+  /**
+   * Review rounds: how many times the reviewer may review a pull request before a request for
+   * changes fails the item (the first review, then one after each revise round), so 1 reviews it
+   * once. 0 turns reviews off, like `reviews`. Tuning saved before review rounds existed reads as
+   * `maxFixAttempts + 1` (`withReviewRounds`), which reviews exactly as before.
+   */
+  maxReviewRounds: z.int().nonnegative().default(DEFAULT_REVIEW_ROUNDS),
+  /**
+   * Fix rounds: revise rounds before a failed CI run or merge check fails an item. Every revise
+   * round counts, those after a review asking for changes too; review rounds don't limit these.
+   */
+  maxFixAttempts: z.int().nonnegative().default(DEFAULT_FIX_ROUNDS),
   /**
    * The work-in-progress limit: most open, unmerged factory pull requests (being built on,
    * checked, reviewed, revised or rebased, rebuilt, or waiting to be merged) before the factory
@@ -372,7 +428,7 @@ export const FactoryTuning = z.object({
    * classified or for an agent. 0 turns scheduled rounds off: only "Run scout now" starts one.
    */
   minBacklog: z.int().nonnegative().default(2),
-  /** Dark factory: minutes between the scout's review rounds. */
+  /** Dark factory: minutes between rounds after empty or inconclusive reviews. */
   discoveryIntervalMin: z.int().positive().default(360),
   /**
    * Dark factory: most review areas the scout may use per round, each with its own long-lived
@@ -390,6 +446,14 @@ export const FactoryTuning = z.object({
   builderProvider: z.union([z.literal("auto"), ProviderId]).default("auto"),
   /** Model for builders on `builderProvider`; `null` (the default): that provider's default. */
   builderModel: z.string().min(1).nullable().default(null),
+  /** Speed only on the selected builder model. */
+  builderSpeed: ModelSpeed.nullable().optional(),
+  /**
+   * Reasoning effort for builders on `builderModel`; `null` (the default): the model's default.
+   * Used only with a chosen `builderProvider` (not `auto`), and dropped when a build falls back
+   * to another provider or the model doesn't offer that level.
+   */
+  builderEffort: ReasoningEffort.nullable().default(null),
   /**
    * Provider for builders of docs items, so simple, well-scoped work can run on a cheaper model.
    * `null` (the default): the same as builders (`builderProvider` and `builderModel`). An
@@ -401,6 +465,14 @@ export const FactoryTuning = z.object({
    * default. Ignored while `docsBuilderProvider` is null.
    */
   docsBuilderModel: z.string().min(1).nullable().default(null),
+  /** Speed only on the selected docsBuilder model. */
+  docsBuilderSpeed: ModelSpeed.nullable().optional(),
+  /**
+   * Reasoning effort for docs builders on `docsBuilderModel`; `null` (the default): the model's
+   * default. Ignored while `docsBuilderProvider` is null; dropped when a docs build falls back to
+   * another provider or the model doesn't offer that level.
+   */
+  docsBuilderEffort: ReasoningEffort.nullable().default(null),
   /**
    * Dark factory: provider for the scout and its area reviewers, long-lived sessions that read a
    * lot of code each round. `auto` (the default): the project's provider, else the agent role's.
@@ -411,6 +483,8 @@ export const FactoryTuning = z.object({
   scoutProvider: z.union([z.literal("auto"), ProviderId]).default("auto"),
   /** Model for the scout and its area reviewers on `scoutProvider`; `null`: its default. */
   scoutModel: z.string().min(1).nullable().default(null),
+  /** Speed only on the selected scout model. */
+  scoutSpeed: ModelSpeed.nullable().optional(),
   /**
    * Provider for the independent reviewer. `auto` (the default): a provider other than the
    * builder's when one is available, which gives the most independent review.
@@ -418,6 +492,14 @@ export const FactoryTuning = z.object({
   reviewerProvider: z.union([z.literal("auto"), ProviderId]).default("auto"),
   /** Model for reviewers on `reviewerProvider`; `null` (the default): that provider's default. */
   reviewerModel: z.string().min(1).nullable().default(null),
+  /** Speed only on the selected reviewer model. */
+  reviewerSpeed: ModelSpeed.nullable().optional(),
+  /**
+   * Reasoning effort for reviewers on `reviewerModel`; `null` (the default): the model's default.
+   * Used only with a chosen `reviewerProvider` (not `auto`), and dropped when the review falls
+   * back to another provider (`reviewerFallback`) or the model doesn't offer that level.
+   */
+  reviewerEffort: ReasoningEffort.nullable().default(null),
   /** What a review does when its chosen provider isn't available (see `ReviewerFallback`). */
   reviewerFallback: ReviewerFallback.default("builder"),
   /** Minutes to wait for main CI after a merge before calling it done. */
@@ -452,6 +534,15 @@ export const FactoryTuning = z.object({
    */
   spotCheckPercent: SpotCheckPercent.nullable().default(null),
 });
+
+/**
+ * Knobs of the loop beyond the required limits; all have safe defaults. Tuning saved before
+ * review rounds existed gets them from its revise-round limit (`withReviewRounds`).
+ */
+export const FactoryTuning = z.preprocess(
+  (raw: z.input<typeof FactoryTuningFields>) => withReviewRounds(raw),
+  FactoryTuningFields,
+);
 export type FactoryTuning = z.infer<typeof FactoryTuning>;
 
 /**
@@ -460,7 +551,7 @@ export type FactoryTuning = z.infer<typeof FactoryTuning>;
  */
 export const FactoryTuningPatch = z.object(
   Object.fromEntries(
-    Object.entries(FactoryTuning.shape).map(([key, schema]) => {
+    Object.entries(FactoryTuningFields.shape).map(([key, schema]) => {
       const kind = (schema as z.ZodType)._zod.def.type;
       const inner =
         kind === "default" || kind === "prefault"
@@ -468,7 +559,7 @@ export const FactoryTuningPatch = z.object(
           : (schema as z.ZodType);
       return [key, inner.optional()];
     }),
-  ) as unknown as { [K in keyof FactoryTuning]: z.ZodOptional<z.ZodType<FactoryTuning[K]>> },
+  ) as unknown as { [K in keyof FactoryTuning]-?: z.ZodOptional<z.ZodType<FactoryTuning[K]>> },
 );
 export type FactoryTuningPatch = z.infer<typeof FactoryTuningPatch>;
 
@@ -493,6 +584,31 @@ export const FactoryDrain = z.object({
   deadline: Timestamp.nullable().default(null),
 });
 export type FactoryDrain = z.infer<typeof FactoryDrain>;
+
+/**
+ * A person's **Reset budget** (`POST /api/projects/:id/factory/reset-budget`): today's spend
+ * already counted when they reset it. It stops counting toward today's daily budget; Usage and the
+ * daily digest still report the whole day. Only the user resets it, never an agent tool.
+ */
+export const FactoryBudgetReset = z.object({
+  /** Local day (`YYYY-MM-DD`) it was reset on; ignored on any other day. */
+  day: z.string(),
+  /** Spend counted against the budget that day when it was reset (USD). */
+  usd: z.number().nonnegative(),
+  /** Tokens counted against the budget that day when it was reset. */
+  tokens: z.int().nonnegative(),
+  at: Timestamp,
+});
+export type FactoryBudgetReset = z.infer<typeof FactoryBudgetReset>;
+
+/**
+ * Whether a loop's `pausedReason` is the daily budget's ("daily budget reached ($10.00 of
+ * $10.00)" or "daily token budget reached (...)"): the next local day, or **Reset budget**,
+ * lifts it.
+ */
+export function isBudgetPause(pausedReason: string | null | undefined): boolean {
+  return pausedReason?.startsWith("daily ") ?? false;
+}
 
 /** The persisted loop of one project; resumable after a restart. */
 export const FactoryLoop = z.object({
@@ -538,6 +654,12 @@ export const FactoryLoop = z.object({
    * or the issue is closed. Loops saved before holds existed have none.
    */
   holds: z.array(FactoryHold).default([]),
+  /**
+   * Today's spend already counted at the user's last **Reset budget**: the budget check, the
+   * scout and `FactoryStatus.spendToday` subtract it, so the day's budget counts again from then.
+   * Ignored on any other day (the day rollover clears it). Null (the default): not reset.
+   */
+  budgetReset: FactoryBudgetReset.nullable().default(null),
   /**
    * The last tick that changed the loop. A tick that changes nothing else saves nothing, so
    * this can be older than the last tick (`FactoryStatus.lastTickAt` has that).
@@ -637,6 +759,10 @@ export type ParsedVision = z.infer<typeof ParsedVision>;
 
 /** `GET /api/projects/:id/vision`: the template when the file does not exist yet. */
 export const VisionResponse = z.object({
+  /**
+   * The vision file in use, relative to the project root: `Project.visionPath`, or a `VISION.md`
+   * at the root (`ROOT_VISION_FILE`, as named on disk) when only that one exists.
+   */
   path: z.string(),
   exists: z.boolean(),
   contents: z.string(),
@@ -763,6 +889,8 @@ export function drainText(inFlight: number): string {
 
 /** A work item as the factory panel and its pipeline diagram show it. */
 export const FactoryWorkItem = z.object({
+  /** Earlier GitHub issues this work needs to land first. */
+  dependsOn: z.array(z.int().positive()).max(12).optional(),
   id: Id,
   title: z.string(),
   workKey: z.string(),
@@ -785,6 +913,11 @@ export const FactoryWorkItem = z.object({
   specApproval: SpecApprovalState.nullable().default(null),
   /** Revise rounds so far. */
   attempts: z.int().nonnegative().default(0),
+  /**
+   * Whether it has an agent review (`FactoryItem.agentReview`): false when it went on to the
+   * merge checks without one because reviews are off; null until it reaches review.
+   */
+  agentReview: z.boolean().nullable().default(null),
   reason: z.string().nullable(),
   note: z.string().nullable(),
   /** Why it failed, for items that did (see `FactoryFailureKind`). */
@@ -804,6 +937,12 @@ export const FactoryWorkItem = z.object({
    * doesn't need a person (`factoryNeed`).
    */
   recovering: z.boolean().default(false),
+  /**
+   * It failed as a stop made on purpose (`stop_session` with a reason, by the PM or you, e.g.
+   * waiting on other work or superseded): that call, not a failure, so it needs a person only
+   * while it still owns an open pull request (`factoryNeed`).
+   */
+  stoppedOnPurpose: z.boolean().default(false),
   /**
    * Its merge checks so far: passed (passed or skipped), failed and all recorded; null before
    * any ran.
@@ -893,6 +1032,8 @@ export type FactoryWip = z.infer<typeof FactoryWip>;
 
 /** `GET /api/projects/:id/factory`: everything the factory panel shows. */
 export const FactoryStatus = z.object({
+  /** Active obstacle with an actionable next step, omitted while the factory is advancing. */
+  stallReason: z.string().optional(),
   projectId: Id,
   mode: AutonomyMode,
   experimental: z.boolean(),
@@ -908,7 +1049,16 @@ export const FactoryStatus = z.object({
   drain: FactoryDrainStatus.nullable().default(null),
   limits: FactoryLimits,
   tuning: FactoryTuning,
+  /**
+   * Today's spend counted against the daily budget: since the user's **Reset budget** when they
+   * reset it today (`budgetResetAt`), else the whole day.
+   */
   spendToday: z.object({ tokens: z.int().nonnegative(), usd: z.number().nonnegative() }),
+  /**
+   * When the user reset today's budget (`FactoryLoop.budgetReset`), so `spendToday` counts from
+   * then ("since 14:05"); null when it wasn't reset today.
+   */
+  budgetResetAt: Timestamp.nullable().default(null),
   mergesToday: z.int().nonnegative(),
   /** Today's merges, failures and reverts and the 7-day median time to merge. */
   stats: FactoryStats.prefault({}),
