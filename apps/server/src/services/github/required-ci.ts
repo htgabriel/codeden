@@ -99,7 +99,7 @@ export function branchRequiredChecks(
       if (!description || !names.includes(description.context))
         throw new Error("Incomplete classic GitHub required status check");
       const app = description.app;
-      if (app !== null && (!app || !app.databaseId || !Number.isInteger(app.databaseId)))
+      if (app !== null && (!app?.databaseId || !Number.isInteger(app.databaseId)))
         throw new Error("Could not verify the source of a classic GitHub required check");
       required.push({ name: description.context, appId: app?.databaseId ?? null });
     }
