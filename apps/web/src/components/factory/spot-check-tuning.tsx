@@ -1,6 +1,7 @@
 import { SPOT_CHECK_DARK_FACTORY_DEFAULT } from "@codeden/contracts";
 import { useId } from "react";
 import { NumberField } from "@/components/common/number-field";
+import { useTranslation } from "@/lib/i18n";
 import { FactoryRow } from "./settings-rows";
 
 /** What the share does, for the row's "?". */
@@ -20,6 +21,7 @@ export function SpotCheckField({
   dark: boolean;
   onChange: (spotCheckPercent: number | null) => void;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   return (
     <FactoryRow
@@ -34,7 +36,11 @@ export function SpotCheckField({
         min={0}
         max={100}
         value={value}
-        placeholder={dark ? `${SPOT_CHECK_DARK_FACTORY_DEFAULT} (default)` : "Off (default)"}
+        placeholder={
+          dark
+            ? t("factory.spotTuning.placeholderDark", { n: SPOT_CHECK_DARK_FACTORY_DEFAULT })
+            : t("factory.spotTuning.placeholderOff")
+        }
         onChange={onChange}
         className="h-8 text-[13px]"
       />

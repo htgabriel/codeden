@@ -1,6 +1,7 @@
 import type { ModelInfo, ModelSpeed, ReasoningEffort } from "@codeden/contracts";
 import { Check, Zap } from "lucide-react";
 import type { KeyboardEvent } from "react";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { EffortGlyph } from "./effort-glyph";
 import { EFFORT_NAME, SPEED_NAME } from "./logic";
@@ -61,6 +62,7 @@ export function EffortColumn({
   onPick: (effort: ReasoningEffort) => void;
   onBack: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div
       data-picker-effort
@@ -68,20 +70,18 @@ export function EffortColumn({
     >
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 border-b border-border px-3 py-2 text-xs">
         <span className="font-medium text-muted-foreground">
-          {offerEffort ? "Effort" : "Model"}
+          {offerEffort ? t("workbench.picker.effortTitle") : "Model"}
         </span>
         <span className="min-w-0 wrap-anywhere text-xs text-foreground">{modelLabel}</span>
       </div>
       {!offerEffort ? null : levels.length === 0 ? (
         <p className="px-3 py-2.5 text-xs text-muted-foreground">
-          {missing
-            ? "This model isn't in the provider's list any more. Pick another to set its effort."
-            : "This model has no effort levels."}
+          {missing ? t("workbench.picker.effortMissing") : t("workbench.picker.noEffort")}
         </p>
       ) : (
         <div
           role="radiogroup"
-          aria-label="Reasoning effort"
+          aria-label={t("workbench.picker.reasoningEffort")}
           className="flex shrink-0 flex-col gap-0.5 p-1.5 max-sm:grid max-sm:grid-cols-3"
           onKeyDown={(e) => onColumnKeyDown(e, onBack)}
         >
@@ -106,7 +106,9 @@ export function EffortColumn({
                 <EffortGlyph level={i + 1} of={levels.length} />
                 <span className="min-w-0 flex-1 truncate">{EFFORT_NAME[level]}</span>
                 {level === defaultEffort && !selected && (
-                  <span className="text-2xs text-muted-foreground/80 max-sm:hidden">Default</span>
+                  <span className="text-2xs text-muted-foreground/80 max-sm:hidden">
+                    {t("workbench.picker.default")}
+                  </span>
                 )}
                 {selected && <Check className="size-3.5" aria-hidden />}
               </button>

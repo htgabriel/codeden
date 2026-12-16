@@ -1,6 +1,7 @@
 import type { FactoryLimits } from "@codeden/contracts";
 import { useId } from "react";
 import { NumberField } from "@/components/common/number-field";
+import { useTranslation } from "@/lib/i18n";
 import { FactoryGroup, FactoryRow, SwitchRow } from "./settings-rows";
 
 type Budget = FactoryLimits["dailyBudget"];
@@ -20,6 +21,7 @@ export function DailyBudgetRow({
   limits: FactoryLimits;
   onChange: (l: FactoryLimits) => void;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   return (
     <FactoryRow
@@ -33,7 +35,7 @@ export function DailyBudgetRow({
         optional
         min={0}
         value={limits.dailyBudget.usd}
-        placeholder="e.g. 10"
+        placeholder={t("factory.budget.usdPlaceholder")}
         onChange={(usd) =>
           onChange({
             ...limits,
@@ -57,6 +59,7 @@ export function SpendingGroup({
   limits: FactoryLimits;
   onChange: (l: FactoryLimits) => void;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   const item = limits.itemBudget;
   return (
@@ -99,7 +102,7 @@ export function SpendingGroup({
           optional
           min={0}
           value={item.usd}
-          placeholder="No cap"
+          placeholder={t("factory.budget.noCap")}
           onChange={(usd) =>
             onChange({ ...limits, itemBudget: setBudget(item, { usd: usd || undefined }) })
           }
@@ -116,7 +119,7 @@ export function SpendingGroup({
           optional
           min={0}
           value={item.tokens}
-          placeholder="No cap"
+          placeholder={t("factory.budget.noCap")}
           onChange={(tokens) =>
             onChange({ ...limits, itemBudget: setBudget(item, { tokens: tokens || undefined }) })
           }

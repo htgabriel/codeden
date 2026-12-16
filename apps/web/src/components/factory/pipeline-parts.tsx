@@ -22,7 +22,7 @@ import { StatusDot } from "@/components/common/status-dot";
 import type { Tone } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FlowSignal } from "./flow-signal";
-import { LANE_HELP, REVISE_HELP, type StepOff, TYPE_LABEL } from "./meta";
+import { LANE_HELP, reviseHelp, type StepOff, TYPE_LABEL } from "./meta";
 import { Badge, type Kind } from "./node-badge";
 
 /**
@@ -326,7 +326,7 @@ export function Revise({ count, off }: { count: number; off?: StepOff | null }) 
       <RotateCcw className="size-2.5" /> Revise{count > 0 && ` · ${count}`}
       <span title={off ? "" : undefined} className="flex">
         <InfoHint label="Revise" className="size-3 text-current [&_svg]:size-2.5">
-          {off?.revise ?? REVISE_HELP}
+          {off?.revise ?? reviseHelp()}
         </InfoHint>
       </span>
     </span>

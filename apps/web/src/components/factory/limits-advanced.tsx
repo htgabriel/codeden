@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { AgentsTuning } from "./agents-tuning";
 import { SpendingGroup } from "./budget-fields";
 import type { LimitsProps } from "./limits-editor";
-import { WIP_HELP } from "./meta";
+import { wipHelp } from "./meta";
 import { ReviewTuning } from "./review-tuning";
 import { ScoutTuning } from "./scout-tuning";
 import { FactoryGroup, FactoryRow, SELECT, SwitchRow } from "./settings-rows";
@@ -65,7 +65,7 @@ export function AdvancedSettings({
               label="Open pull requests at most"
               htmlFor={`${id}-open-prs`}
               help="Finishes these before starting more."
-              hint={`${WIP_HELP} Empty: the same as Agents at once.`}
+              hint={`${wipHelp()} Empty: the same as Agents at once.`}
             >
               <NumberField
                 id={`${id}-open-prs`}

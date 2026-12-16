@@ -1,8 +1,9 @@
 import type { FactoryTuning } from "@codeden/contracts";
 import { useId } from "react";
 import { NumberField } from "@/components/common/number-field";
+import { i18n, useTranslation } from "@/lib/i18n";
 import { AgentPicker } from "./agents-tuning";
-import { REVIEW_AREAS_HELP } from "./meta";
+import { reviewAreasHelp } from "./meta";
 import { FactoryGroup, FactoryRow } from "./settings-rows";
 
 /** The scout's knobs (dark factory). */
@@ -20,13 +21,15 @@ export type ScoutDraft = Pick<
 /** What the backlog threshold means, for its hint and the scout's description. */
 export function backlogHelp(minBacklog: number): string {
   return minBacklog === 0
-    ? "0: scheduled rounds are off. The scout only runs when you click Run scout now on the factory panel."
+    ? i18n.t("factory.scoutTuning.backlogOff")
     : `The scout starts a scheduled round only when ${queueLow(minBacklog)} for classification or a free agent. Issues waiting on dependencies do not count. 0 turns scheduled rounds off: then only Run scout now starts one.`;
 }
 
 /** "fewer than 3 issues wait", or "no issue waits" for a threshold of 1. */
 function queueLow(minBacklog: number): string {
-  return minBacklog === 1 ? "no issue waits" : `fewer than ${minBacklog} issues wait`;
+  return minBacklog === 1
+    ? i18n.t("factory.scoutTuning.noneWaits")
+    : i18n.t("factory.scoutTuning.fewerWait", { n: minBacklog });
 }
 
 /** The dark factory's scout limits in the factory settings. */
@@ -40,10 +43,11 @@ export function ScoutTuning<T extends ScoutDraft>({
   /** The project: providers with per-project models list its own. */
   projectId?: string;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   return (
     <FactoryGroup
-      title="Scout"
+      title={t("factory.badge.scout")}
       description="Reviews the app against your vision when the queue runs low, and files the work worth doing."
       testId="scout-tuning"
     >
@@ -97,7 +101,7 @@ export function ScoutTuning<T extends ScoutDraft>({
         label="Review areas per round"
         htmlFor={`${id}-areas`}
         help="Focused reviewers, such as security or UX. 0: none."
-        hint={REVIEW_AREAS_HELP}
+        hint={reviewAreasHelp()}
       >
         <NumberField
           id={`${id}-areas`}

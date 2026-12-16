@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { isMockMode } from "@/lib/api";
 import { useCliUpdates } from "@/lib/cli-updates";
+import { useTranslation } from "@/lib/i18n";
 import { useSetupStatus, useSnapshotData } from "@/lib/queries";
 import { runnerStatusText } from "@/lib/runner-status";
 import { cn } from "@/lib/utils";
@@ -72,6 +73,7 @@ function ProviderStatus({ count }: { count: number }) {
 
 /** Quick actions and connection problems. `compact` renders a vertical stack for the rail. */
 export function SidebarFooter({ compact = false }: { compact?: boolean }) {
+  const { t } = useTranslation();
   const { count } = useCliUpdates();
   const runner = useConnectionStore((s) => s.runner);
   const socket = useConnectionStore((s) => s.socket);
@@ -108,10 +110,13 @@ export function SidebarFooter({ compact = false }: { compact?: boolean }) {
             mock
           </span>
         )}
-        <IconButton label="Keyboard shortcuts" onClick={() => openShortcuts(true)}>
+        <IconButton label={t("sidebar.keyboardShortcuts")} onClick={() => openShortcuts(true)}>
           <Keyboard />
         </IconButton>
-        <IconButton label={dark ? "Light theme" : "Dark theme"} onClick={toggleTheme}>
+        <IconButton
+          label={dark ? t("sidebar.lightTheme") : t("sidebar.darkTheme")}
+          onClick={toggleTheme}
+        >
           {dark ? <Sun /> : <Moon />}
         </IconButton>
         <Tooltip>
@@ -120,7 +125,7 @@ export function SidebarFooter({ compact = false }: { compact?: boolean }) {
               variant="ghost"
               size="icon-sm"
               className="text-muted-foreground"
-              aria-label="Agent configuration"
+              aria-label={t("sidebar.agentConfiguration")}
               asChild
             >
               <Link to="/agents">
@@ -128,7 +133,7 @@ export function SidebarFooter({ compact = false }: { compact?: boolean }) {
               </Link>
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Agent configuration</TooltipContent>
+          <TooltipContent>{t("sidebar.agentConfiguration")}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -139,7 +144,7 @@ export function SidebarFooter({ compact = false }: { compact?: boolean }) {
               aria-label={
                 count
                   ? `Settings · ${count} CLI update${count === 1 ? "" : "s"} available`
-                  : "Settings"
+                  : t("common.settings")
               }
               asChild
             >
@@ -155,7 +160,7 @@ export function SidebarFooter({ compact = false }: { compact?: boolean }) {
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {count ? "Settings · CLI updates in Providers" : "Settings"}
+            {count ? "Settings · CLI updates in Providers" : t("common.settings")}
           </TooltipContent>
         </Tooltip>
       </div>

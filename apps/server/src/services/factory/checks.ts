@@ -24,6 +24,7 @@ import { changeSize, overSizeLimit, sizeLimitText } from "./size";
 /** Everything the merge checks look at for one pull request. */
 export interface CheckInputs {
   pr: FactoryPr;
+  formalReview?: boolean;
   issueTitle: string | null;
   review: ReviewVerdict | null;
   /**
@@ -232,14 +233,16 @@ export function evaluateChecks(i: CheckInputs): { checks: MergeCheck[]; outcome:
   // change really is documentation only; config, manifests, lock files, workflows, tests and
   // code are reviewed like any other change.
   const docs = i.type === "docs" && docsOnly(i.pr);
-  const reviewed = !docs && !i.reviewOff;
-  if (i.reviewOff)
+  // A repository that requires a formal GitHub review is reviewed even for docs or with the
+  // agent review off: the published review on the head is what lets it merge.
+  const reviewed = i.formalReview || (!docs && !i.reviewOff);
+  if (!reviewed && i.reviewOff)
     set(
       "review",
       "skipped",
       `${REVIEW_OFF_DETAIL}: no agent review, CI and the other checks decide`,
     );
-  else if (docs)
+  else if (!reviewed)
     set("review", "skipped", "Docs-only change: the docs pipeline has no agent review");
   else if (!i.review)
     set("review", "pending", `Waiting for the review${i.reviewer ? ` (${i.reviewer})` : ""}`);
@@ -257,7 +260,7 @@ export function evaluateChecks(i: CheckInputs): { checks: MergeCheck[]; outcome:
   const tests = files.filter(isTestFile);
   if (code.length === 0) set("tests", "pass", "No code changed");
   // No reviewer to judge that a change needs no tests: code comes with test changes.
-  else if (i.reviewOff)
+  else if (i.reviewOff && !i.formalReview)
     set(
       "tests",
       tests.length ? "pass" : "fail",

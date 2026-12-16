@@ -15,6 +15,7 @@ import {
   TOO_OLD,
 } from "@/components/composer/model-picker/logic";
 import { ModelPicker } from "@/components/composer/model-picker/model-picker";
+import { useTranslation } from "@/lib/i18n";
 import { useSetupStatus, useSnapshotData } from "@/lib/queries";
 import { FactoryGroup, FactoryRow, SELECT } from "./settings-rows";
 
@@ -70,15 +71,16 @@ export function AgentsTuning({
   /** The project: providers with per-project models list its own. */
   projectId?: string;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   return (
     <FactoryGroup
-      title="Agents"
+      title={t("factory.agents.title")}
       description="Who builds and who reviews. Automatic picks well for most projects."
       testId="agents-tuning"
     >
       <AgentPicker
-        label="Builder"
+        label={t("factory.agents.builder")}
         help="Fixes bugs and builds features."
         hint={`Automatic: the project's provider and its default model. ${EFFORT_NOTE}`}
         projectId={projectId}
@@ -87,13 +89,13 @@ export function AgentsTuning({
         effort={value.builderEffort}
         speed={value.builderSpeed}
         autoDescription="Automatic: the project's provider"
-        meanwhile="builders start on another available provider"
+        meanwhile={t("factory.agents.builderMeanwhile")}
         onChange={(builderProvider, builderModel, builderEffort, builderSpeed) =>
           onChange({ ...value, builderProvider, builderModel, builderEffort, builderSpeed })
         }
       />
       <AgentPicker
-        label="Docs builder"
+        label={t("factory.agents.docsBuilder")}
         help="Writes docs changes. A cheaper model is often enough."
         hint={`Builds of docs items (READMEs, guides, comments). Same as builder: they build on the builder's provider, model and effort. Feature and bug builds always use the builder's. ${EFFORT_NOTE}`}
         projectId={projectId}
@@ -104,7 +106,7 @@ export function AgentsTuning({
         autoValue=""
         autoLabel="Same as builder"
         autoDescription="Same as builder"
-        meanwhile="docs builds start on another available provider"
+        meanwhile={t("factory.agents.docsMeanwhile")}
         onChange={(provider, docsBuilderModel, docsBuilderEffort, docsBuilderSpeed) =>
           onChange({
             ...value,
@@ -116,7 +118,7 @@ export function AgentsTuning({
         }
       />
       <AgentPicker
-        label="Reviewer"
+        label={t("factory.agents.reviewer")}
         help="Checks each pull request. Best on a different provider."
         hint={`A reviewer on a different provider from the builder gives the most independent review. Automatic: a different provider from the builder's. Providers that aren't signed in, are too old to run or are at their usage limit are skipped. ${EFFORT_NOTE}`}
         projectId={projectId}
@@ -134,7 +136,7 @@ export function AgentsTuning({
         label="If the reviewer can't run"
         htmlFor={`${id}-fb`}
         help="Its provider is signed out, at its limit or failing."
-        hint="Unavailable means not installed, not signed in, at its usage limit, or failing to start. With no provider available at all, the review waits."
+        hint={t("factory.agents.fallbackHint")}
       >
         <select
           id={`${id}-fb`}
@@ -146,7 +148,7 @@ export function AgentsTuning({
         >
           {FALLBACKS.map((f) => (
             <option key={f.id} value={f.id}>
-              {f.label}
+              {t(`factory.agents.fallback.${f.id}`)}
             </option>
           ))}
         </select>

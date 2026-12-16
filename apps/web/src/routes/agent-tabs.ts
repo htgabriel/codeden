@@ -7,9 +7,9 @@ import { providersWith } from "@codeden/contracts";
 export type AgentTab = "skills" | "subagents" | "mcp" | "hooks";
 
 /** The tabs on offer; Hooks only when some provider's native config has hooks. */
-export const AGENT_TABS: { id: AgentTab; label: string }[] = [
-  { id: "skills", label: "Skills" },
-  { id: "subagents", label: "Subagents" },
-  { id: "mcp", label: "MCP servers" },
-  ...(providersWith("hooks").length > 0 ? [{ id: "hooks" as const, label: "Hooks" }] : []),
+export const AGENT_TABS: { id: AgentTab }[] = [
+  { id: "skills" },
+  { id: "subagents" },
+  { id: "mcp" },
+  ...(providersWith("hooks").length > 0 ? [{ id: "hooks" as const }] : []),
 ];

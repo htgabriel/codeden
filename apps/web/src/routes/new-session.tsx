@@ -13,6 +13,7 @@ import { useStartDraft } from "@/components/project/use-start-draft";
 import { Logo } from "@/components/shell/logo";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useTranslation } from "@/lib/i18n";
 import { resolveDraftChoice } from "@/lib/new-session";
 import { useProject, useProjectChecks, useSnapshot, useSnapshotData } from "@/lib/queries";
 import { getDraft, newSessionDraftKey, useComposerStore } from "@/stores/composer";
@@ -24,6 +25,7 @@ import { getNewSessionDraft, useNewSessionStore } from "@/stores/new-session";
  * the session; the draft (text, options, work key) is kept in the browser until then.
  */
 export function NewSessionPage({ projectId }: { projectId: string }) {
+  const { t } = useTranslation();
   const loaded = useSnapshot().data !== undefined;
   const project = useProject(projectId);
   // Providers turned off in Settings → Providers are never the default.
@@ -65,8 +67,12 @@ export function NewSessionPage({ projectId }: { projectId: string }) {
   if (!loaded) return <Skeleton className="mx-auto my-auto h-40 w-4/5 max-w-xl rounded-2xl" />;
   if (!project) {
     return (
-      <EmptyState icon={<FolderX />} title="Project not found" className="flex-1">
-        It may have been archived.
+      <EmptyState
+        icon={<FolderX />}
+        title={t("pages.newSession.projectNotFound")}
+        className="flex-1"
+      >
+        {t("pages.newSession.maybeArchived")}
       </EmptyState>
     );
   }
@@ -166,7 +172,7 @@ export function NewSessionPage({ projectId }: { projectId: string }) {
           <Composer
             draftKey={newSessionDraftKey(projectId)}
             source={{ kind: "project", projectId, provider: resolved.provider?.id ?? null }}
-            placeholder="Describe the task — @ to mention files, / for commands and skills"
+            placeholder={t("pages.newSession.placeholder")}
             options={
               <DraftOptions
                 // The runner's lists: the picker swaps in the project's own itself.

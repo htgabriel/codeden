@@ -4,26 +4,9 @@ import { Check, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useClient } from "@/lib/api";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { PlanApprovalCard } from "./plan-approval-card";
-
-const actionLabel: Record<ItemOf<"approval_request">["action"], string> = {
-  command: "Command",
-  file_change: "File change",
-  outside_worktree: "Outside the worktree",
-  network: "Network access",
-  git_destructive: "Destructive git",
-  secrets: "Secrets access",
-  tool: "Tool",
-  plan: "Plan",
-  other: "Action",
-};
-
-const decisionLabel: Record<ApprovalDecision, string> = {
-  allow_once: "Approved once",
-  allow_session: "Always allowed this session",
-  deny: "Denied",
-};
 
 /**
  * An approval the agent is waiting on (§11.2), answerable inline. Plan approvals (plan mode)
@@ -55,12 +38,13 @@ function ActionApprovalCard({
   sessionId: string;
   compact: boolean;
 }) {
+  const { t } = useTranslation();
   const client = useClient();
   const pending = item.status === "in_progress";
   const decide = useMutation({
     mutationFn: (decision: ApprovalDecision) =>
       client.respond(sessionId, item.requestId, { kind: "approval", decision }),
-    onError: (e) => toast.error("Couldn't send the decision", { description: e.message }),
+    onError: (e) => toast.error(t("inbox.approval.sendFailed"), { description: e.message }),
   });
 
   if (!pending) {
@@ -73,8 +57,12 @@ function ActionApprovalCard({
         />
         <span className="min-w-0 truncate">{item.title}</span>
         <span className="ml-auto shrink-0 text-2xs">
-          {item.decision ? decisionLabel[item.decision] : "Cancelled"}
-          {item.decidedBy && item.decidedBy !== "user" ? ` by ${item.decidedBy}` : ""}
+          {item.decision
+            ? t(`inbox.approval.decisions.${item.decision}`)
+            : t("inbox.approval.cancelled")}
+          {item.decidedBy && item.decidedBy !== "user"
+            ? t("inbox.approval.by", { who: item.decidedBy })
+            : ""}
         </span>
       </div>
     );
@@ -86,9 +74,11 @@ function ActionApprovalCard({
     <div className="overflow-hidden rounded-2xl border border-status-waiting/35 bg-card bg-linear-to-br from-status-waiting/[0.07] to-transparent shadow-sm animate-rise">
       <div className="flex items-center flex-wrap gap-2 px-4 pt-4 sm:px-5">
         <ShieldAlert className="size-4 text-status-waiting" />
-        <span className="text-xs font-semibold text-status-waiting">Approval needed</span>
+        <span className="text-xs font-semibold text-status-waiting">
+          {t("inbox.approval.needed")}
+        </span>
         <span className="ml-auto rounded-full border border-status-waiting/25 px-2 py-px text-3xs text-status-waiting/90">
-          {actionLabel[item.action]}
+          {t(`inbox.approval.actions.${item.action}`)}
         </span>
       </div>
       <div className="space-y-3 p-4 pt-2 wrap-anywhere sm:px-5 sm:pb-5">
@@ -133,7 +123,7 @@ function ActionApprovalCard({
               className="hover:text-status-failed"
               onClick={() => decide.mutate("deny")}
             >
-              Deny
+              {t("inbox.approval.deny")}
             </Button>
           )}
           {item.options.includes("allow_session") && (

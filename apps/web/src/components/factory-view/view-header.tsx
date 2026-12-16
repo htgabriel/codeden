@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useClient } from "@/lib/api";
 import { factoryKeys } from "@/lib/factory";
+import { i18n, useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ViewMode } from "./view-mode";
 import { ViewModeToggle } from "./view-mode-toggle";
@@ -43,18 +44,19 @@ function useFullscreen() {
     const done = document.fullscreenElement
       ? document.exitFullscreen()
       : document.documentElement.requestFullscreen();
-    void done?.catch(() => toast.error("Full screen isn't available here"));
+    void done?.catch(() => toast.error(i18n.t("factoryView.header.noFullscreen")));
   };
   return { supported, on, toggle };
 }
 
 function LoopChip({ f }: { f: FactoryStatus }) {
+  const { t } = useTranslation();
   const stopped = f.killSwitch || f.globalKillSwitch || f.loopState === "stopped";
   const loop = LOOP_LABEL[stopped ? "stopped" : f.loopState];
   const why = f.globalKillSwitch
-    ? "global kill switch"
+    ? t("factoryView.header.globalKillSwitch")
     : f.killSwitch
-      ? "kill switch"
+      ? t("factoryView.header.killSwitch")
       : f.loopState === "paused"
         ? f.pausedReason
         : null;
@@ -71,7 +73,9 @@ function LoopChip({ f }: { f: FactoryStatus }) {
       data-testid="factory-view-loop"
       title={why ?? undefined}
     >
-      <span className="shrink-0">Loop {loop.label.toLowerCase()}</span>
+      <span className="shrink-0">
+        {t("factoryView.header.loop", { state: loop.label.toLowerCase() })}
+      </span>
       {why && <span className="truncate font-normal">· {why}</span>}
     </span>
   );
@@ -127,6 +131,7 @@ export function ViewHeader({
   storeys?: ReactNode;
   boardAction?: ReactNode;
 }) {
+  const { t } = useTranslation();
   const client = useClient();
   const queryClient = useQueryClient();
   const full = useFullscreen();
@@ -134,10 +139,10 @@ export function ViewHeader({
   const resume = useMutation({
     mutationFn: () => client.factory.resume(f.projectId),
     onSuccess: () => {
-      toast.success("Loop resumed");
+      toast.success(t("factoryView.header.resumed"));
       void queryClient.invalidateQueries({ queryKey: factoryKeys.all });
     },
-    onError: (e) => toast.error("Couldn't resume", { description: e.message }),
+    onError: (e) => toast.error(t("factoryView.header.resumeFailed"), { description: e.message }),
   });
   const floor = storeys !== undefined;
   const counts = (

@@ -12,6 +12,7 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { canSendDraft, draftInput } from "@/components/composer/composer-box";
 import { type CodeDenClient, useClient } from "@/lib/api";
+import { useTranslation } from "@/lib/i18n";
 import {
   buildStartRequest,
   draftPurpose,
@@ -60,6 +61,7 @@ export function useStartDraft(
   workKey: string,
   useSubscription = false,
 ) {
+  const { t } = useTranslation();
   const client = useClient();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -85,7 +87,7 @@ export function useStartDraft(
   /** The start request for the draft as it is now. An empty draft starts nothing. */
   const currentRequest = (): StartSessionRequestInit => {
     const now = getDraft(useComposerStore.getState(), draftKey);
-    if (!canSendDraft(now)) throw new Error("Write the task in the composer first");
+    if (!canSendDraft(now)) throw new Error(t("shell.startDraft.writeFirst"));
     return { ...buildStartRequest(projectId, draftInput(now), resolved, workKey), useSubscription };
   };
 
@@ -122,7 +124,7 @@ export function useStartDraft(
           toProject();
           return;
         case "queued":
-          toast("Queued behind running work");
+          toast(t("triage.queued"));
           becomeSession(result.sessionId, request.input, true);
           return;
         case "started":
@@ -133,7 +135,7 @@ export function useStartDraft(
           return;
       }
     },
-    onError: (e) => toast.error("Couldn't start the session", { description: e.message }),
+    onError: (e) => toast.error(t("shell.startDraft.startFailed"), { description: e.message }),
   });
 
   /**
@@ -148,10 +150,10 @@ export function useStartDraft(
    * with that request in place of the saved one, a local one retries the start with it.
    */
   const decide = async (decision: ConflictDecision): Promise<StartSessionResponse> => {
-    if (!conflict) throw new Error("No conflict to resolve");
+    if (!conflict) throw new Error(t("shell.startDraft.noConflict"));
     const { record } = conflict;
     const skip = decision.resolution === "skip";
-    if (!skip && keyChanged) throw new Error("The work key changed: send the draft again");
+    if (!skip && keyChanged) throw new Error(t("shell.startDraft.keyChanged"));
     // Skip starts nothing, so the saved request is all it needs.
     const request = skip
       ? conflict.request
@@ -191,7 +193,7 @@ export function useStartDraft(
     request: {
       ...conflict.record.request,
       purpose: canStart
-        ? (draftPurpose(draft.text) ?? "New session")
+        ? (draftPurpose(draft.text) ?? t("shell.projectGroup.newSession"))
         : conflict.record.request.purpose,
     },
   };
@@ -203,9 +205,9 @@ export function useStartDraft(
     sending: start.isPending,
     conflict: shown,
     startBlocked: !canStart
-      ? "The composer is empty: write the task to start it, or skip"
+      ? t("shell.startDraft.empty")
       : keyChanged
-        ? "The work key changed: send the draft again to check it"
+        ? t("shell.startDraft.keyChangedCheck")
         : null,
     decide,
     onConflictResolved,

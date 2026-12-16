@@ -4,6 +4,7 @@ import { Maximize2, MessageSquare, Users } from "lucide-react";
 import { type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useRoleSession } from "@/components/orchestration/role-chat";
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "@/lib/i18n";
 import { usePrefersReducedMotion } from "@/lib/motion";
 import { useRoomy } from "../hooks";
 import { agentCard } from "../scene/agent-card";
@@ -99,6 +100,7 @@ export function FloorScene({
   /** WebGL couldn't start, or its context was lost and not restored. */
   onUnsupported: () => void;
 }) {
+  const { t } = useTranslation();
   const pm = useRoleSession("pm", projectId);
   const { scene, layout } = useWorkshop({ f, pipeline, sessions, pmSessionId: pm?.id ?? null });
   const palette = useFloorPalette();
@@ -350,7 +352,7 @@ export function FloorScene({
               variant="ghost"
               aria-label="Fit"
               onClick={() => stage.current?.fit(true)}
-              title="Frame the whole factory floor (or double-click the floor)"
+              title={t("factoryView.floor.fitTitle")}
               data-testid="factory-view-floor-fit"
             >
               <Maximize2 />

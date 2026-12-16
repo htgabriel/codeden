@@ -156,6 +156,8 @@ export async function advanceQueue(
     }
     // GitHub recomputes each PR separately. Keep checking independent PRs
     // even when an earlier one is still unsettled.
+    // Waiting for its formal GitHub review: it doesn't hold the line for the ones behind it.
+    if (step.did === "review_pending") continue;
     if (oneAtATime(ctx, project, loop)) {
       pass.heldAt = item.id;
       break;

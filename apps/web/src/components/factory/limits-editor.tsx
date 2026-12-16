@@ -2,6 +2,7 @@ import type { FactoryLimits, FactoryTuning } from "@codeden/contracts";
 import { useId, useState } from "react";
 import { NumberField } from "@/components/common/number-field";
 import { Textarea } from "@/components/ui/textarea";
+import { useTranslation } from "@/lib/i18n";
 import type { AgentsDraft } from "./agents-tuning";
 import { DailyBudgetRow } from "./budget-fields";
 import { AdvancedSettings } from "./limits-advanced";
@@ -115,6 +116,7 @@ export function LimitsEditor({
   /** The account CodeDen uses on GitHub (always trusted), when known. */
   githubLogin?: string | null;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   const [authors, setAuthors] = useState(() => limits.trustedAuthors.join("\n"));
   const [advanced, setAdvanced] = useState(false);
@@ -123,7 +125,7 @@ export function LimitsEditor({
       <FactoryGroup title="Basics" description="Most projects only need these.">
         <DailyBudgetRow limits={limits} onChange={onChange} />
         <FactoryRow
-          label="Agents at once"
+          label={t("factory.limits.agentsAtOnce")}
           htmlFor={`${id}-conc`}
           help="How many agents work at the same time."
           hint="The pool that builders, reviewers and the scout share."

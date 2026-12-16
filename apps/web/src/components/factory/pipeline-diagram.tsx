@@ -1,6 +1,7 @@
 import type { FactoryStatus, FactoryWorkItem, PipelineStep, WorkType } from "@codeden/contracts";
 import { heldReason } from "@/components/factory-view/held-issues";
 import { statusTone, type Tone } from "@/lib/format";
+import { useTranslation } from "@/lib/i18n";
 import { useSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { issueHelp, reviewStepOff, stepHelp, stepLabel } from "./meta";
@@ -31,6 +32,7 @@ function place(w: FactoryWorkItem): { lane: WorkType | null; node: PipelineStep 
 
 /** The live pipeline diagram of a software or dark factory. */
 export function PipelineDiagram({ f }: { f: FactoryStatus }) {
+  const { t } = useTranslation();
   const { data } = useSnapshot();
   const projectId = f.projectId;
   const sessionStatus = new Map(data?.sessions.map((s) => [s.id, s.status]) ?? []);
@@ -113,7 +115,7 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
               step="issue"
               location="issue"
               kind={dark ? "humanOrScout" : "human"}
-              title="Issue"
+              title={t("factory.diagram.issue")}
               hint={issueHelp(Boolean(dark))}
               items={[]}
               projectId={projectId}
@@ -126,9 +128,9 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
                       "text-[10px]",
                       ignored > 0 ? "text-status-waiting" : "text-muted-foreground",
                     )}
-                    title="Issues from authors who aren't trusted are ignored until you let them in"
+                    title={t("factory.diagram.ignoredTitle")}
                   >
-                    {ignored > 0 ? `${ignored} ignored` : "trusted authors"}
+                    {ignored > 0 ? `${ignored} ignored` : t("factory.diagram.trusted")}
                   </span>
                   {held > 0 && (
                     <span
@@ -196,7 +198,9 @@ export function PipelineDiagram({ f }: { f: FactoryStatus }) {
             className="@[36rem]:w-64 @[52rem]:w-[128px] @[52rem]:shrink-0"
             footer={
               <span className="text-[10px] text-muted-foreground">
-                {f.limits.autoMerge ? "when every check passes" : "ready for you on GitHub"}
+                {f.limits.autoMerge
+                  ? t("factory.diagram.whenPass")
+                  : t("factory.diagram.readyOnGithub")}
               </span>
             }
           />

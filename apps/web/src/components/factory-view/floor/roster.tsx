@@ -2,6 +2,7 @@ import { ChevronLeft, Users } from "lucide-react";
 import { type CSSProperties, useId, useState } from "react";
 import { ProviderMark } from "@/components/common/bits";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { agentCard } from "../scene/agent-card";
 import type { AgentStatus, SceneAgent } from "../scene/agents";
@@ -64,6 +65,7 @@ export function Roster({
   /** What the card's main button does for an agent, or null when it has none. */
   onOpenItem: (agent: SceneAgent) => (() => void) | null;
 }) {
+  const { t } = useTranslation();
   const hover = useHover();
   const [rect, setRect] = useState<DOMRect | null>(null);
   const ids = useId().replace(/:/g, "");
@@ -82,7 +84,7 @@ export function Roster({
   const head = (
     <>
       <Users className="size-3.5 text-primary" aria-hidden />
-      <span>Crew</span>
+      <span>{t("factoryView.floor.crew")}</span>
       <span className="rounded-full bg-muted px-1.5 text-2xs tabular-nums text-muted-foreground">
         {agents.length}
       </span>
@@ -102,7 +104,7 @@ export function Roster({
             {head}
           </SheetTitle>
           <SheetDescription className="sr-only">
-            Every agent on the factory floor, with its step and status
+            {t("factoryView.floor.rosterDescription")}
           </SheetDescription>
           {list(false)}
         </SheetContent>
@@ -112,7 +114,7 @@ export function Roster({
   if (!open) return null;
   return (
     <nav
-      aria-label="Crew roster"
+      aria-label={t("factoryView.floor.roster")}
       className="absolute inset-y-2 left-2 z-20 flex w-64 flex-col overflow-hidden rounded-lg border border-border bg-background/95 shadow-md"
       data-testid="factory-view-floor-roster"
     >
@@ -125,7 +127,7 @@ export function Roster({
       >
         {head}
         <ChevronLeft className="ml-auto size-3.5 text-muted-foreground" aria-hidden />
-        <span className="sr-only">Fold the roster</span>
+        <span className="sr-only">{t("factoryView.floor.foldRoster")}</span>
       </button>
       {list(true)}
     </nav>

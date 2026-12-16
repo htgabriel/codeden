@@ -16,7 +16,7 @@ import { handleFailure } from "./failures";
 import type { FactoryPr, PrEvidence } from "./github-port";
 import { inheritedCi } from "./inherited-ci";
 import { stopBeforeAgentTurn } from "./item-budget";
-import { prDecidedOutside, readyForYou } from "./merge";
+import { formalReviewBlocker, prDecidedOutside, readyForYou, readyInboxId } from "./merge";
 import { escalate, failItem, markStuck, runAudit } from "./outcomes";
 import { changedPaths, isUiFile, withVisionFile } from "./policy";
 import { decidedPr } from "./pr-gone";
@@ -165,7 +165,8 @@ export async function advanceVerifying(
   }
   const evidence = await gatherEvidence(ctx, project, item, pr, headKey);
   // An exact revert's automated check stands in for the agent review (`revert.ts`).
-  const checked = await checkRevert(ctx, project, item, pr);
+  const formal = ctx.github.formalReviewRequired?.(project.id) === true;
+  const checked = formal ? item : await checkRevert(ctx, project, item, pr);
   if (!checked) return loop;
   // Reviewed or not is decided once, as it reaches review, from the settings (`agent-review.ts`).
   item = decideReview(ctx, checked, loop.tuning);
@@ -176,7 +177,7 @@ export async function advanceVerifying(
     const tracked = settleConflict(trackHead(n, pr, at).nudges, pr, Boolean(review));
     delete tracked.ci_unavailable;
     if (pr.checks !== "none") tracked.ci_reported ??= at;
-    return settleApproval(n, tracked, pr, review, at);
+    return settleApproval(n, tracked, formal ? { ...pr, diffKey: null } : pr, review, at);
   };
   const head = trackHead(item.nudges, pr, at);
   const settled = { nudges: nudgesFor(item.nudges, item.review) };
@@ -191,6 +192,7 @@ export async function advanceVerifying(
   const ci = inspectCi(ctx, loop, item, read, { age, headAge }, kicking);
   const { checks, outcome } = evaluateChecks({
     pr,
+    formalReview: formal,
     issueTitle: item.issue?.title ?? item.title,
     review: item.review,
     approvedHead: verdictHead(settled),
@@ -221,13 +223,69 @@ export async function advanceVerifying(
     note: i.nudges.ci_unavailable ? null : i.note,
   }));
 
-  if (outcome === "escalate") return escalate(ctx, loop, current, checks);
+  if (outcome === "escalate") {
+    // Protected changes still belong to a person to merge. For explicitly opted-in
+    // repositories, get the independent review before handing them to that person.
+    if (formal && current.trust === "trusted" && pr.headSha && pr.mergeable === "mergeable") {
+      const ciState = checks.find((c) => c.name === "ci")?.state;
+      if (ciState === "pending") return loop;
+      if (ciState === "pass" || ciState === "skipped") {
+        if (current.review && verdictHead(current) === pr.headSha && !recheckCause(current)) {
+          const blocker = await formalReviewBlocker(ctx, project, current, pr, false);
+          if (blocker) {
+            ctx.store.updateItem(current.id, (i) => ({ ...i, note: blocker }), { touch: false });
+            return loop;
+          }
+        } else {
+          const stopped = await beforeAgentTurn(current);
+          if (stopped) return stopped;
+          current = await ensureReviewer(ctx, project, loop, current, vision.text, pr);
+          return reviewerStalled(ctx, project, loop, current);
+        }
+      }
+    }
+    return escalate(ctx, loop, current, checks);
+  }
   if (ci.stuck && !conflicting)
     return markStuck(ctx, loop, current, `PR #${pr.ref.number}: ${ci.stuck}`, ci.action);
   if (outcome === "fail") {
+    if (
+      formal &&
+      current.review &&
+      current.review.verdict !== "approve" &&
+      current.reviewerSessionId &&
+      verdictHead(current) === pr.headSha
+    ) {
+      const blocker = await formalReviewBlocker(ctx, project, current, pr, false);
+      if (blocker) {
+        ctx.store.updateItem(current.id, (i) => ({ ...i, note: blocker }), { touch: false });
+        return loop;
+      }
+    }
     return handleFailure(ctx, project, loop, current, conflicting ? baseBranchOf(project) : null);
   }
   if (outcome === "pending") {
+    // A finished review is useful on GitHub before CI finishes. Publish only when
+    // CI is the sole remaining check; the merge path still requires green CI.
+    if (
+      formal &&
+      !conflicting &&
+      current.review?.verdict === "approve" &&
+      checks.some((check) => check.name === "ci" && check.state === "pending") &&
+      checks.every((check) => check.name === "ci" || check.state !== "pending") &&
+      current.nudges.formal_review_published_head !== pr.headSha
+    ) {
+      const blocker = await formalReviewBlocker(ctx, project, current, pr, false);
+      if (blocker)
+        ctx.store.updateItem(current.id, (i) => ({ ...i, note: blocker }), { touch: false });
+      else
+        ctx.store.updateItem(current.id, (i) => ({
+          ...i,
+          note: "GitHub review published; waiting for CI",
+          nudges: { ...i.nudges, formal_review_published_head: pr.headSha ?? "" },
+        }));
+      return loop;
+    }
     // Merge conflicts (another merge came first): the PR's agent rebases, then CI runs again.
     // A review in progress still counts; a new one waits for the rebased head.
     if (conflicting) {
@@ -253,13 +311,27 @@ export async function advanceVerifying(
     return reviewerStalled(ctx, project, loop, current);
   }
 
-  // Every check passed: the merge queue merges it in its turn, or a person does.
-  if (!mayAutoMerge(current, project.factoryLimits) || !isFactoryMode(project.autonomyMode)) {
-    current = leaveQueue(ctx, current);
-    await readyForYou(ctx, project, current);
-    return loop;
-  }
-  joinQueue(ctx, current);
+  // A green rollup alone is not a merge-ready result for a formally reviewed repository.
+  // Check before queue admission too: the queue may update the branch before it tries merging.
+  const manual =
+    !mayAutoMerge(current, project.factoryLimits) || !isFactoryMode(project.autonomyMode);
+  const blocker = await formalReviewBlocker(ctx, project, current, pr, true);
+  if (manual || blocker) current = leaveQueue(ctx, current);
+  if (blocker) {
+    const ready = ctx.inbox.find(readyInboxId(current.id));
+    if (ready?.status === "open") ctx.inbox.close(ready, "resolved", { note: blocker });
+    ctx.store.updateItem(
+      current.id,
+      (i) => {
+        const nudges = { ...i.nudges };
+        delete nudges.ready;
+        delete nudges.ready_checked;
+        return { ...i, nudges, note: blocker };
+      },
+      { touch: false },
+    );
+  } else if (manual) await readyForYou(ctx, project, current);
+  else joinQueue(ctx, current);
   return loop;
 }
 

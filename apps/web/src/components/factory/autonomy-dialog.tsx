@@ -22,11 +22,13 @@ import {
 } from "@/components/ui/dialog";
 import { useClient } from "@/lib/api";
 import { factoryKeys, modeErrorText, useFactoryStatus, useVision } from "@/lib/factory";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { hasBudget, LimitsEditor, type TuningDraft, tuningDraft } from "./limits-editor";
 import { MODE_LABEL, MODES } from "./meta";
 
 export function ExperimentalBadge({ className }: { className?: string }) {
+  const { t } = useTranslation();
   return (
     <span
       className={cn(
@@ -34,7 +36,7 @@ export function ExperimentalBadge({ className }: { className?: string }) {
         className,
       )}
     >
-      experimental
+      {t("project.autonomy.experimental")}
     </span>
   );
 }
@@ -71,6 +73,7 @@ export function AutonomyDialog({
   onOpenChange: (open: boolean) => void;
   initialMode?: AutonomyMode;
 }) {
+  const { t } = useTranslation();
   const client = useClient();
   const queryClient = useQueryClient();
   const vision = useVision(project.id);
@@ -105,12 +108,13 @@ export function AutonomyDialog({
       }),
     onSuccess: (res) => {
       toast.success(
-        same ? "Settings saved" : `${project.name} switched to ${MODE_LABEL[res.mode]}`,
+        same ? t("project.autonomy.saved") : `${project.name} switched to ${MODE_LABEL[res.mode]}`,
       );
       void queryClient.invalidateQueries({ queryKey: factoryKeys.all });
       onOpenChange(false);
     },
-    onError: (e) => toast.error("Couldn't change the mode", { description: modeErrorText(e) }),
+    onError: (e) =>
+      toast.error(t("project.autonomy.saveFailed"), { description: modeErrorText(e) }),
   });
 
   return (
@@ -140,7 +144,7 @@ export function AutonomyDialog({
                   {m.experimental && <ExperimentalBadge />}
                   {project.autonomyMode === m.id && (
                     <span className="ml-auto text-3xs font-normal text-muted-foreground">
-                      Current
+                      {t("project.autonomy.current")}
                     </span>
                   )}
                 </span>
@@ -156,18 +160,18 @@ export function AutonomyDialog({
                 data-testid="mode-requirements"
               >
                 <Requirement ok={github}>
-                  A GitHub project{" "}
+                  {t("project.autonomy.reqGithub")}{" "}
                   <span className="text-muted-foreground">
                     {project.kind === "github"
                       ? `(${project.github.owner}/${project.github.repo})`
-                      : "— this folder has no GitHub remote, so there are no issues or PRs to merge"}
+                      : t("project.autonomy.reqGithubMissing")}
                   </span>
                   {project.kind !== "github" && (
                     <CheckRemoteButton projectId={project.id} layout="inline" className="mt-1.5" />
                   )}
                 </Requirement>
                 <Requirement ok={visionOk}>
-                  A vision file{" "}
+                  {t("project.autonomy.reqVision")}{" "}
                   <code className="font-mono text-3xs text-muted-foreground">
                     {project.visionPath}
                   </code>
@@ -183,13 +187,14 @@ export function AutonomyDialog({
                         params={{ projectId: project.id }}
                         className="text-primary hover:underline"
                       >
-                        Write the vision →
+                        {t("project.autonomy.writeVision")}
                       </Link>
                     </>
                   )}
                 </Requirement>
                 <Requirement ok={budgetOk}>
-                  A daily budget <span className="text-muted-foreground">(below)</span>
+                  {t("project.autonomy.reqBudget")}{" "}
+                  <span className="text-muted-foreground">(below)</span>
                 </Requirement>
               </ul>
             </section>
@@ -214,13 +219,15 @@ export function AutonomyDialog({
         </div>
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button
             disabled={!ready || save.isPending || (same && !factory)}
             onClick={() => save.mutate()}
           >
-            {same ? "Save settings" : `Switch to ${MODE_LABEL[mode]}`}
+            {same
+              ? t("project.autonomy.saveSettings")
+              : t("project.autonomy.switchTo", { mode: MODE_LABEL[mode] })}
           </Button>
         </DialogFooter>
       </DialogContent>

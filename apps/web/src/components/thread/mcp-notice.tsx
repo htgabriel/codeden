@@ -2,6 +2,7 @@ import type { McpServerState, Session } from "@codeden/contracts";
 import { Link } from "@tanstack/react-router";
 import { PlugZap, X } from "lucide-react";
 import { memo } from "react";
+import { useTranslation } from "@/lib/i18n";
 import { dismissMcpProblems, useUndismissedMcpProblems } from "@/lib/mcp-dismissals";
 import {
   CODEDEN_MCP_SERVER,
@@ -29,6 +30,7 @@ function ServerName({ server }: { server: McpServerState }) {
  * server newly in trouble brings the notice back.
  */
 export const McpNotice = memo(function McpNotice({ session }: { session: Session }) {
+  const { t } = useTranslation();
   const provider = useSnapshotData(
     (s) => s.runner.providers.find((p) => p.id === session.provider),
     undefined,
@@ -42,7 +44,7 @@ export const McpNotice = memo(function McpNotice({ session }: { session: Session
   const signIn = problems.some((s) => s.state === "needs_sign_in");
   const failed = problems.some((s) => s.state === "failed");
   const ownTools = problems.some((s) => s.name === CODEDEN_MCP_SERVER);
-  const providerName = provider?.displayName ?? "the agent";
+  const providerName = provider?.displayName ?? t("workbench.mcp.theAgent");
   const count = problems.length;
   return (
     <details

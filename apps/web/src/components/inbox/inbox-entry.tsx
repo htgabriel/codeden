@@ -7,6 +7,7 @@ import { QuestionCard } from "@/components/thread/cards/question-card";
 import { Markdown } from "@/components/thread/markdown";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ago } from "@/lib/format";
+import { useTranslation } from "@/lib/i18n";
 import { settledNote } from "@/lib/inbox";
 import { platform } from "@/lib/platform";
 import { useProject, useTranscript } from "@/lib/queries";
@@ -83,6 +84,7 @@ export function InboxEntry({
   focused?: boolean;
   select?: EntrySelect;
 }) {
+  const { t } = useTranslation();
   const project = useProject(item.projectId);
   const resolved = item.status !== "open";
   const mirrors = item.kind === "approval" || item.kind === "question";
@@ -106,12 +108,12 @@ export function InboxEntry({
           />
         )}
         {project && <ProjectTile project={project} />}
-        <span>{project?.name ?? "Global"}</span>
+        <span>{project?.name ?? t("inbox.entry.global")}</span>
         <span className="text-muted-foreground/40">·</span>
         <span>{ago(item.createdAt)}</span>
         {item.priority === "high" && (
           <span className="rounded-full bg-status-failed/12 px-1.5 text-3xs font-medium text-status-failed">
-            high
+            {t("inbox.entry.high")}
           </span>
         )}
         <span className="ml-auto flex items-center gap-2">
@@ -139,7 +141,7 @@ export function InboxEntry({
               params={{ sessionId: item.sessionId }}
               className="flex items-center gap-0.5 hover:text-foreground"
             >
-              Session <ArrowUpRight className="size-3" />
+              {t("inbox.entry.session")} <ArrowUpRight className="size-3" />
             </Link>
           )}
         </span>
@@ -152,8 +154,17 @@ export function InboxEntry({
         <FactoryInboxCard item={item} />
       ) : (
         <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <h3 className="text-[14px] font-medium">{item.title}</h3>
+          <h3 className="text-[14px] font-medium">
+            {item.kind === "pr_review"
+              ? item.title.replace(/^Ready (?:for review|to merge): /, "")
+              : item.title}
+          </h3>
           {item.body &&
+            !(
+              item.kind === "pr_review" &&
+              item.id.startsWith("inbox:factory-ready:") &&
+              !resolved
+            ) &&
             // Changed setup commands come as a code block to read before allowing them; other
             // bodies keep their line breaks (a changed automation's diff, a PM's change list).
             (item.kind === "setup_change" ? (
