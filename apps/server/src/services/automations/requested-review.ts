@@ -97,10 +97,12 @@ export class RequestedReview {
       const diff = JSON.stringify(files);
       if (diff.length > MAX_DIFF_CHARS) throw new Error("PR diff is outside the pilot size limit");
       const raw = await this.deps.assess(pr.projectId, diff);
-      if (!raw || raw.trim() === "null") return "no_verdict";
+      const text = raw?.trim() ?? "";
+      const json = /^```(?:json)?\r?\n([\s\S]*?)\r?\n```$/i.exec(text)?.[1]?.trim() ?? text;
+      if (!json || json === "null") return "no_verdict";
       let verdict: ReviewVerdict;
       try {
-        verdict = ReviewVerdict.parse(JSON.parse(raw));
+        verdict = ReviewVerdict.parse(JSON.parse(json));
       } catch {
         throw new Error("The reviewer did not return a valid verdict");
       }
