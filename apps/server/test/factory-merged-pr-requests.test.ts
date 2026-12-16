@@ -5,6 +5,7 @@ import type { ServerToolContext } from "../src/mcp/define";
 import { createPullRequestTool } from "../src/mcp/tools/github/create-pull-request";
 import type { AppServices } from "../src/services/container";
 import { handleFailure } from "../src/services/factory/failures";
+import { advanceBuilding } from "../src/services/factory/progress";
 import { advanceConflicting } from "../src/services/factory/rebase";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
 import type { FakePr } from "./support/fake-factory-github";
@@ -238,5 +239,133 @@ describe("create_pull_request after the PR merged (#507)", () => {
     }));
     const again = prTool(builder);
     await expect(again.call()).resolves.toMatch(/Opened pull request #9/);
+  });
+});
+
+describe("same-PR CI repair dispatch across restart", () => {
+  it("replays a lost dispatch once, keeping its original attempt and builder", async () => {
+    env = createFactoryEnv();
+    enable();
+    const { id, pr, builder } = await verifying();
+    pr.checks = "failure";
+    pr.failedChecks = ["test"];
+    const send = vi
+      .spyOn(env.sessions, "send")
+      .mockRejectedValueOnce(new Error("dispatch interrupted"));
+    await tick();
+    expect(item(id)).toMatchObject({ stage: "building", attempts: 1, pr: pr.ref });
+    expect(
+      toBuilder(builder).filter((message) => message.text.includes("**Revise**")),
+    ).toHaveLength(0);
+    env.restart();
+    await tick();
+    await tick();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(
+      toBuilder(builder).filter((message) => message.text.includes("**Revise**")),
+    ).toHaveLength(1);
+    expect(item(id)).toMatchObject({
+      stage: "building",
+      attempts: 1,
+      pr: pr.ref,
+      builderSessionId: builder,
+    });
+    expect(env.gh.prs.size).toBe(1);
+  });
+
+  it("does not replay a repair already queued when dispatch was interrupted", async () => {
+    env = createFactoryEnv();
+    enable();
+    const { id, pr, builder } = await verifying();
+    pr.checks = "failure";
+    pr.failedChecks = ["test"];
+    const send = vi.spyOn(env.sessions, "send").mockImplementationOnce(async (sessionId, req) => {
+      env.queued.push({ sessionId, text: req.input.text ?? "", from: "factory" });
+      throw new Error("process interrupted after enqueue");
+    });
+    await tick();
+    expect(item(id)).toMatchObject({ stage: "building", attempts: 1 });
+    env.restart();
+    await tick();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(queuedFor(builder)).toHaveLength(1);
+  });
+
+  it("re-verifies instead of replaying an interrupted repair for an old head", async () => {
+    env = createFactoryEnv();
+    enable();
+    const { id, pr, builder } = await verifying();
+    pr.checks = "failure";
+    pr.failedChecks = ["test"];
+    const send = vi
+      .spyOn(env.sessions, "send")
+      .mockRejectedValueOnce(new Error("dispatch interrupted"));
+    await tick();
+    pr.headSha = "new-head-while-offline";
+    pr.checks = "success";
+    env.restart();
+    await tick();
+    expect(
+      send.mock.calls.filter(
+        ([sid, request]) => sid === builder && request.input.text?.includes("**Revise**"),
+      ),
+    ).toHaveLength(1);
+    expect(
+      toBuilder(builder).filter((message) => message.text.includes("**Revise**")),
+    ).toHaveLength(0);
+    expect(item(id)).toMatchObject({ stage: "verifying", attempts: 1, pr: pr.ref });
+    expect(env.gh.prs.size).toBe(1);
+  });
+
+  it("does not replay after a durable builder turn even if dispatch was not acknowledged", async () => {
+    env = createFactoryEnv();
+    enable();
+    const { id, pr, builder } = await verifying();
+    pr.checks = "failure";
+    pr.failedChecks = ["test"];
+    const send = vi.spyOn(env.sessions, "send").mockImplementationOnce(async () => {
+      env.ranTurn(builder);
+      throw new Error("acknowledgement lost");
+    });
+    await tick();
+    expect(env.repo.turnCount(builder)).toBeGreaterThan(0);
+    env.restart();
+    const { ctx, project, loop } = step();
+    await advanceBuilding(ctx, project, loop, item(id));
+    expect(
+      send.mock.calls.filter(
+        ([sid, request]) => sid === builder && request.input.text?.includes("**Revise**"),
+      ),
+    ).toHaveLength(1);
+    expect(item(id)).toMatchObject({ stage: "verifying", attempts: 1, pr: pr.ref });
+  });
+
+  it("stops after one unconfirmed replay without opening another PR", async () => {
+    env = createFactoryEnv();
+    enable();
+    const { id, pr, builder } = await verifying();
+    pr.checks = "failure";
+    pr.failedChecks = ["test"];
+    const send = vi
+      .spyOn(env.sessions, "send")
+      .mockRejectedValueOnce(new Error("dispatch interrupted"))
+      .mockRejectedValueOnce(new Error("retry interrupted"));
+    await tick();
+    env.restart();
+    await tick();
+    await tick();
+    await tick();
+    expect(
+      send.mock.calls.filter(
+        ([sid, request]) => sid === builder && request.input.text?.includes("**Revise**"),
+      ),
+    ).toHaveLength(2);
+    expect(item(id)).toMatchObject({
+      stage: "failed",
+      failureKind: "stuck",
+      attempts: 1,
+      pr: pr.ref,
+    });
+    expect(env.gh.prs.size).toBe(1);
   });
 });

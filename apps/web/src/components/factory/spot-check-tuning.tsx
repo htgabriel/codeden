@@ -1,11 +1,10 @@
 import { SPOT_CHECK_DARK_FACTORY_DEFAULT } from "@codeden/contracts";
 import { useId } from "react";
-import { Field } from "@/components/automations/form-bits";
 import { NumberField } from "@/components/common/number-field";
+import { useTranslation } from "@/lib/i18n";
+import { FactoryRow } from "./settings-rows";
 
-/** What the share does, for the field's help. */
-const SPOT_CHECK_HELP =
-  "A share of the pull requests the factory merges by itself is set aside for a quick look by a person, picked the same way every time for the same work. Merges of work let in from an untrusted author or allowed past the size limit are always included. One inbox item says how many wait; record Looks good or Found a problem on the factory panel's Spot-checks list. Nothing waits on a spot-check.";
+/** What the share does, for the row's "?". */
 
 /**
  * "Spot-check share of automatic merges" (`FactoryTuning.spotCheckPercent`): a percentage, or
@@ -21,13 +20,14 @@ export function SpotCheckField({
   dark: boolean;
   onChange: (spotCheckPercent: number | null) => void;
 }) {
+  const { t } = useTranslation();
   const id = useId();
   return (
-    <Field
-      label="Spot-check share of automatic merges (%)"
+    <FactoryRow
+      label={t("extra.spotCheck.label")}
       htmlFor={id}
-      hint={SPOT_CHECK_HELP}
-      help={`Empty: the default, ${SPOT_CHECK_DARK_FACTORY_DEFAULT}% in a dark factory and off otherwise. 0 turns spot-checks off.`}
+      help={t("extra.spotCheck.short")}
+      hint={t("extra.spotCheck.help", { n: SPOT_CHECK_DARK_FACTORY_DEFAULT })}
     >
       <NumberField
         id={id}
@@ -35,10 +35,14 @@ export function SpotCheckField({
         min={0}
         max={100}
         value={value}
-        placeholder={dark ? `${SPOT_CHECK_DARK_FACTORY_DEFAULT} (default)` : "Off (default)"}
+        placeholder={
+          dark
+            ? t("factory.spotTuning.placeholderDark", { n: SPOT_CHECK_DARK_FACTORY_DEFAULT })
+            : t("factory.spotTuning.placeholderOff")
+        }
         onChange={onChange}
-        className="text-[13px]"
+        className="h-8 text-[13px]"
       />
-    </Field>
+    </FactoryRow>
   );
 }

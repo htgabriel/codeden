@@ -91,6 +91,7 @@ function issueBlock(item: FactoryItem): string {
 
 /** What every builder does once the change is written. */
 const PR_STEPS = [
+  "- Before submitting, fetch the latest default branch. If it moved during your build, check whether the new commits conflict with your edits. Integrate only when needed, keeping both sides’ intent. Never discard edits or force-push.",
   "- Run the project's tests and linters until they pass.",
   "- Commit, then open the pull request with `create_pull_request` (it links the issue with `Fixes #N`). Its body must include a `## Test results` section: the commands you ran and what passed.",
   "- Attach the raw test output with `attach_evidence` (`testOutput`).",
@@ -117,6 +118,11 @@ const WORK_RULES = [
   CODEDEN_HOME_RULE,
 ];
 
+/** What looks at the builder's pull request next; reviews can be off in the settings. */
+function checkedNext(what: "fix" | "feature"): string {
+  return `The merge checks, and an independent reviewer unless reviews are turned off, check the ${what} next. Anything they ask to change comes back to you.`;
+}
+
 /** Step 2 of a bug: the fix, after the reproduction. */
 export function fixStep(item: FactoryItem): string {
   const test = item.investigation?.testPath ? ` (\`${item.investigation.testPath}\`)` : "";
@@ -132,7 +138,7 @@ export function fixStep(item: FactoryItem): string {
     "",
     ...PR_STEPS,
     "- In `## Test results`, show the reproduction failing before your fix and passing after it.",
-    "An independent reviewer checks the fix next. If it asks for changes, they come back to you.",
+    checkedNext("fix"),
   ].join("\n");
 }
 
@@ -148,7 +154,7 @@ export function implementStep(item: FactoryItem): string {
     "",
     "- Add or update tests that prove every criterion, and update the docs the feature changes.",
     ...PR_STEPS,
-    "An independent reviewer checks the feature next. If it asks for changes, they come back to you.",
+    checkedNext("feature"),
   ]
     .filter((l) => l !== "")
     .join("\n");
@@ -283,6 +289,9 @@ export const BLOCKING_VS_FOLLOW_UPS =
   "`security.concerns` blocks the merge: list only what must be fixed in this pull request (and then don't approve). Put anything that can wait in `followUps` (a short title each, optionally a severity and an area): they never hold up the merge or go back to the author, and are tracked as issues once it merges. An `approve` with `security.concerns` is refused.";
 
 /** The independent reviewer of one pull request. */
+export const INLINE_REVIEW_FINDINGS =
+  "For each actionable finding on a changed line, include an inlineComments entry with path, diff line number, side (RIGHT for the new file or LEFT for the old file), and a concise fix. Put unanchored findings in the summary. Do not post directly to GitHub; the server handles publication when enabled.";
+
 export function reviewerPrompt(
   item: FactoryItem,
   vision: string,
@@ -320,7 +329,7 @@ export function reviewerPrompt(
     CODEDEN_HOME_RULE,
     "",
     BLOCKING_VS_FOLLOW_UPS,
-    `Then submit one verdict with \`factory_submit_review\`: \`approve\` only when everything holds, \`request_changes\` for fixable problems (they go back to the author), \`reject\` when the change should not exist. Be specific in the summary (up to ${REVIEW_SUMMARY_MAX.toLocaleString("en-US")} characters are stored). ${SUBMIT_REVIEW_RETRY}`,
+    `Then submit one verdict with \`factory_submit_review\`: \`approve\` only when everything holds, \`request_changes\` for fixable problems (they go back to the author), \`reject\` when the change should not exist. Be specific in the summary (up to ${REVIEW_SUMMARY_MAX.toLocaleString("en-US")} characters are stored). ${INLINE_REVIEW_FINDINGS} ${SUBMIT_REVIEW_RETRY}`,
     lessons.learn ? LESSONS_ASK : "",
   ]
     .filter((l) => l !== "")
@@ -404,7 +413,7 @@ export function tooLargePrompt(item: FactoryItem, detail: string, failed: MergeC
 
 /** Ask a reviewer to look again after a revision. */
 export function reReviewPrompt(item: FactoryItem): string {
-  return `The author pushed a revision to pull request #${item.pr?.number ?? "?"}. Review the updated change again against the same criteria and submit one fresh verdict with \`factory_submit_review\`. CI on its new head is still the authority for the full test suite, and your local environment is never a reason to request changes. ${SUBMIT_REVIEW_RETRY}`;
+  return `The author pushed a revision to pull request #${item.pr?.number ?? "?"}. Review the updated change again against the same criteria and submit one fresh verdict with \`factory_submit_review\`. CI on its new head is still the authority for the full test suite, and your local environment is never a reason to request changes. ${INLINE_REVIEW_FINDINGS} ${SUBMIT_REVIEW_RETRY}`;
 }
 
 export const BUILDER_NUDGE =

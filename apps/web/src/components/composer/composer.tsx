@@ -1,10 +1,12 @@
 import type { Session, UserInputInit } from "@codeden/contracts";
 import { useMutation } from "@tanstack/react-query";
 import { Archive, ArrowUp, ListPlus, Square, Zap } from "lucide-react";
-import { type KeyboardEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type KeyboardEvent, memo, type ReactNode, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { type SendMode, useClient } from "@/lib/api";
+import { useTranslation } from "@/lib/i18n";
 import { useProjectArchived, useSnapshotData } from "@/lib/queries";
 import { sendToSession } from "@/lib/send-to-session";
 import { matchesCombo, shortcut } from "@/lib/shortcuts";
@@ -60,6 +62,7 @@ export function Composer({
   onSend: (input: UserInputInit, mode: SendMode) => void;
   onStop?: () => void;
 }) {
+  const { t } = useTranslation();
   const draft = useComposerStore((s) => getDraft(s, draftKey));
   const { setText } = useComposerStore.getState();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -125,6 +128,11 @@ export function Composer({
     <ComposerBox
       draftKey={draftKey}
       placeholder={placeholder}
+      dictationTarget={
+        source.kind === "session"
+          ? { sessionId: source.sessionId }
+          : { projectId: source.projectId }
+      }
       onKeyDown={onKeyDown}
       onCaret={setCaret}
       textareaRef={ref}
@@ -152,6 +160,7 @@ export function Composer({
               suggestions.loading,
               suggestions.items.length,
               suggestions.trigger,
+              t,
             )}
           </span>
         </>
@@ -160,24 +169,33 @@ export function Composer({
       actions={
         running &&
         canSteer && (
-          <div
-            className="mr-1 flex h-7 items-center rounded-lg border border-border p-0.5 text-2xs pointer-coarse:h-10"
-            title="While a turn runs"
-          >
+          <div className="mr-1 flex h-7 items-center rounded-lg border border-border p-0.5 pointer-coarse:h-10">
             {(["queue", "steer"] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-                className={cn(
-                  "flex h-full items-center gap-1 rounded-md px-2 capitalize text-muted-foreground transition-colors",
-                  mode === m && "bg-accent text-foreground",
-                )}
-              >
-                {m === "queue" ? <ListPlus className="size-3" /> : <Zap className="size-3" />}
-                {m}
-              </button>
+              <Tooltip key={m}>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-pressed={mode === m}
+                    aria-label={
+                      m === "queue" ? t("extra.composer.queue") : t("extra.composer.steer")
+                    }
+                    onClick={() => setMode(m)}
+                    className={cn(
+                      "flex h-full items-center rounded-md px-1.5 text-muted-foreground transition-colors hover:text-foreground pointer-coarse:px-3",
+                      mode === m && "bg-accent text-foreground",
+                    )}
+                  >
+                    {m === "queue" ? (
+                      <ListPlus className="size-3.5" />
+                    ) : (
+                      <Zap className="size-3.5" />
+                    )}
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-56">
+                  {m === "queue" ? t("extra.composer.queueTip") : t("extra.composer.steerTip")}
+                </TooltipContent>
+              </Tooltip>
             ))}
           </div>
         )
@@ -189,7 +207,7 @@ export function Composer({
           variant="secondary"
           className="rounded-full"
           onClick={onStop}
-          aria-label="Stop"
+          aria-label={t("orchestrator.composer.stop")}
         >
           <Square className="size-3 fill-current" />
         </Button>
@@ -199,7 +217,13 @@ export function Composer({
           className="rounded-full transition-transform hover:scale-105"
           onClick={() => submit()}
           disabled={!canSend || sending}
-          aria-label={running ? (canSteer ? `${mode} message` : "Queue message") : "Send"}
+          aria-label={
+            running
+              ? canSteer
+                ? t(`orchestrator.composer.modeMessage.${mode}`)
+                : t("orchestrator.composer.queueMessage")
+              : t("orchestrator.composer.send")
+          }
         >
           {running ? mode === "steer" && canSteer ? <Zap /> : <ListPlus /> : <ArrowUp />}
         </Button>
@@ -209,7 +233,7 @@ export function Composer({
 }
 
 /** The composer of a session: sends, queues or steers, stops a turn, and edits its options. */
-export function SessionComposer({
+export const SessionComposer = memo(function SessionComposer({
   session,
   running,
   checking = false,
@@ -220,6 +244,7 @@ export function SessionComposer({
   checking?: boolean;
 }) {
   const client = useClient();
+  const { t } = useTranslation();
   const providers = useSnapshotData((s) => s.runner.providers, []);
   const archived = useProjectArchived(session.projectId);
   const { setText, clear } = useComposerStore.getState();
@@ -232,11 +257,11 @@ export function SessionComposer({
     onMutate: () => clear(session.id),
     onSuccess: (_d, { sendMode }) => {
       // Queued messages show in the tray above the composer.
-      if (sendMode === "steer") toast("Sent to the running turn");
+      if (sendMode === "steer") toast(t("orchestrator.composer.sentToTurn"));
     },
     onError: (e, { input }) => {
       setText(session.id, input.text);
-      toast.error("Message not sent", { description: e.message });
+      toast.error(t("orchestrator.composer.notSent"), { description: e.message });
     },
   });
   const stop = useMutation({ mutationFn: () => client.interrupt(session.id) });
@@ -250,10 +275,7 @@ export function SessionComposer({
           className="flex items-center gap-2 rounded-2xl border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
         >
           <Archive className="size-4 shrink-0" />
-          <span>
-            This project is archived, so its sessions are read-only. Add its folder again to restore
-            it.
-          </span>
+          <span>{t("orchestrator.composer.projectArchived")}</span>
         </div>
       </div>
     );
@@ -264,9 +286,11 @@ export function SessionComposer({
       draftKey={session.id}
       source={{ kind: "session", sessionId: session.id }}
       placeholder={
-        running
-          ? "Queue a follow-up, or steer the running turn…"
-          : composerPlaceholders[session.role]
+        session.status === "waiting" && running
+          ? t("extra.composer.queueWaiting")
+          : running
+            ? t("orchestrator.composer.runningPlaceholder")
+            : composerPlaceholders[session.role]
       }
       options={<SessionOptions session={session} running={running} />}
       running={running}
@@ -277,4 +301,4 @@ export function SessionComposer({
       onStop={() => stop.mutate()}
     />
   );
-}
+});

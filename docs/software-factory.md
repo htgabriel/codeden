@@ -11,7 +11,7 @@ Each project has an **autonomy mode**, a ladder you climb one step at a time. (T
 | **Software factory** *(experimental)* | You and the people you trust, as GitHub issues | You, or CodeDen when you turn on **auto-merge** | File issues, review the pull requests |
 | **Dark factory** *(experimental)* | The software factory's sources, plus a scheduled **scout** that reviews the app against the vision | As above | Set the vision and the limits, then step away |
 
-Change the mode from the mode picker in the project header.
+On the project overview or settings page, **Project mode** shows the current mode and all four choices. Select a mode to review its requirements before confirming the switch. Select the current factory mode to adjust its settings.
 
 For a shorter walk-through of what the loop does between events (its states, the merge queue, agent slots, recovery and both modes side by side), read [How the factory loop works](factory-loop.md). It's also in the app: **How it works** in the header of the factory panel and the Factory view.
 
@@ -36,7 +36,7 @@ Issue ─► Identify type ┼─ Feature:  Analyze ───► Implement ─�
    - **Feature: Analyze.** The agent checks whether the request already works, fits the vision and the architecture, and writes a spec with acceptance criteria (`factory_submit_analysis`). The spec is posted on the issue. A request that is already possible, unclear or out of scope stops here with a comment. With [Approve specs before building](#approve-specs-before-building) on, the spec waits for you here before anything is built.
    - **Feature: Implement.** The same agent builds it to the spec, with tests and docs.
    - **Docs: Implement docs change.** No reproduction, no analysis, and no agent review as long as the change touches only documentation: prose (`.md`, `.txt`, `.rst`) and raster images (`.png`, `.jpg`, `.gif`, `.webp`, `.ico`). A docs change that also touches MDX (its JSX and imports run when a docs site builds), SVG (it can carry scripts), config, `package.json`, lock files, CI workflows, tests, agent instructions (`CLAUDE.md`, `AGENTS.md`, anything in a dot-folder) or code is reviewed like any other change. License files are always protected (see [Protected areas](#protected-areas)).
-5. **Review.** An **independent reviewer session**, on a different provider from the author when one is available (or the one you pick under [Agents](#settings-and-limits)), checks the pull request against the issue, the spec and the vision. `request_changes`, or any failed merge check, sends the work back to the author: the **revise loop** (up to `maxFixAttempts` rounds, default 2). CI on the pull request's head is the authority for the full test suite. A reviewer whose own checkout can't run the tests (a broken install, timeouts under load) marks its verdict `blockers: "environment"`. That verdict never goes to the author: the reviewer gets the CI result and reviews again on the merits. If its environment stops it a second time, the item fails as an infrastructure failure, which the factory recovers by itself without using a revise round, and the next reviewer works in a clean worktree on the PR's head. A reviewer can also record [lessons](#lessons-the-factory-learns-from-its-reviews) for later builders and reviewers.
+5. **Review.** An **independent reviewer session**, on a different provider from the author when one is available (or the one you pick under [Agents](#settings-and-limits)), checks the pull request against the issue, the spec and the vision. `request_changes`, or any failed merge check, sends the work back to the author: the **revise loop**. The reviewer may review a pull request up to **Review rounds** times (default 3: the first review, then once after each revision), and a failed check gets up to **Fix rounds** revise rounds (default 2); every revise round counts toward both. Reviews are optional: see [Turning reviews off](#turning-reviews-off). CI on the pull request's head is the authority for the full test suite. A reviewer whose own checkout can't run the tests (a broken install, timeouts under load) marks its verdict `blockers: "environment"`. That verdict never goes to the author: the reviewer gets the CI result and reviews again on the merits. If its environment stops it a second time, the item fails as an infrastructure failure, which the factory recovers by itself without using a revise round, and the next reviewer works in a clean worktree on the PR's head. A reviewer can also record [lessons](#lessons-the-factory-learns-from-its-reviews) for later builders and reviewers.
 6. **Merge.** With every check green the pull request is **ready for you**: an inbox item, a comment on the PR, and the item waits at Merge until you merge it on GitHub. With **auto-merge** on, CodeDen squash-merges trusted work itself, through [the merge queue](#the-factory-looks-after-its-pull-requests). It watches CI on the default branch afterwards: a regression opens an automatic revert PR, pauses the loop and holds fast merges until the default branch is green again. The revert merges first on its own green CI, with no test results, screenshots or agent review needed when it is an exact revert; then the loop resumes and the reverted work goes back to its builder (see [The revert](factory-loop.md#watching-main-after-a-merge)).
 
 Every pull request carries its **test results** (a `## Test results` section in the description, or the raw output attached with `attach_evidence`) and, when UI files changed, **screenshots**. Both are merge checks.
@@ -83,7 +83,7 @@ The project page shows the factory panel with the pipelines drawn as a live diag
 
 ![The factory panel with the live pipeline diagram](images/factory-panel.png)
 
-Under the diagram: spend against the daily budget, agents working out of the limit, pull requests ready for you (or merges today with auto-merge), the failure streak, merge checks per PR, recent results, and the issues ignored because of their author.
+Under the diagram: spend against the daily budget (with **Reset** to [count today's budget again from now](factory-loop.md#resetting-todays-budget)), agents working out of the limit, pull requests ready for you (or merges today with auto-merge), the failure streak, merge checks per PR, recent results, and the issues ignored because of their author.
 
 The loop runs its regular check every 30 seconds: it moves work in progress, picks up new issues, starts free agents and, in a dark factory, starts the scout if it's due. **Check now** on the panel runs that check immediately, and tries again providers it skipped because they [weren't signed in](factory-loop.md#reviewers-and-providers). In a dark factory, **Run scout now** starts a [scout round](#the-dark-factory) right away.
 
@@ -103,6 +103,22 @@ You choose who builds and who reviews under **Agents** in the [settings](#settin
 | **To merge** | The median time from the factory taking the issue in to its merge |
 
 Each item counts for the builder and reviewer of its last attempt, with the model their sessions ran ("default model" when the provider reported none). A **Retry** starts the count afresh. Failures outside the work (a session that died, CI that never started), rejected and escalated work, and the factory's own revert PRs don't count. Docs-only changes with no agent review appear as **No review**. A row of two or three items says little, so look at **Finished** before comparing rates.
+
+### Time per step
+
+The **Time per step** section, below the scorecard, shows where each pipeline's time goes. Pick a pipeline (**Bug**, **Feature** or **Docs**) and a range (**7 days**, **30 days** or **All time**). Each step gets a bar of its total time, with the part the agents spent working shaded darker. The columns are how many items went through the step and the total, average and median time per item. **Elapsed** is the time from entering a step to leaving it. **Agent time** is the time the item's agents were in a turn during it.
+
+| Step | What its time covers |
+|---|---|
+| **Waiting for an agent** | In the queue for a free agent |
+| **Reproduce** / **Analyze feature** | The first step of bugs and features. With spec approval on, the time a spec waits for you counts under Analyze |
+| **Create fix** / **Implement feature** / **Implement docs change** | The builder makes the change and opens a pull request |
+| **Review** | Waiting for the reviewer's verdict, or its re-check of new commits. Docs-only changes skip it, as does any change while the review is turned off, so the step shows no items |
+| **Revise rounds** | From a failed review or check until the fix is back for review, waiting for a free agent included |
+| **Waiting for CI and checks** | The review is done or skipped, and the other merge checks (mostly CI) are still running |
+| **Merge** | Every check passed: in the merge queue or waiting for you to merge (escalated work too), then watching CI on the default branch after an automatic merge |
+
+An item that comes back to a step, such as a review after each revise round, counts once there with all its time. Time before the range isn't counted, and a step still under way counts until now. Each item's page shows its own time per step the same way. The history includes work from before this report existed, except items from before the factory had pipelines.
 
 ### Spot-checks
 
@@ -131,7 +147,7 @@ Open it with **Factory view** on the project page or the factory panel, or **Fac
   - **Live.** Cards move as the factory works, with no reload.
 - **Needs you** is a lane above the pipeline for the work only a person can move on, and nothing else. Each card says what's needed and has the button for it:
   - **Review and merge PR #n**: an escalation (it touches a protected area), or a pull request that passed every check and that the factory doesn't merge itself (auto-merge off, or an untrusted author). **Open PR** opens it on GitHub.
-  - **Retry: stopped after N review rounds** (or "stopped with PR #n open"): work that failed while its pull request is still open, stuck ones included, such as a rebuild that failed while the factory still owns its original pull request. **Retry** sends that pull request back to a fresh review (see [Stopped work with an open pull request](#stopped-work-with-an-open-pull-request)).
+  - **Retry: stopped after N revise rounds** (or "stopped with PR #n open"): work that failed while its pull request is still open, stuck ones included, such as a rebuild that failed while the factory still owns its original pull request. **Retry** sends that pull request back to a fresh review (see [Stopped work with an open pull request](#stopped-work-with-an-open-pull-request)).
   - **Retry or dismiss: stopped without a pull request**: work that failed in the last day without a pull request, for example because its builder was stopped. **Retry** runs it again, and **Dismiss** marks it rejected with the reason ("Dismissed by you", and why it had stopped).
   - **Answer the agent's question**: its builder or reviewer asked you something or wants an approval. **Answer** opens the session.
   - **Approve the spec**: a feature's spec waits for you, with [Approve specs before building](#approve-specs-before-building) on. **Review spec** opens the item, where you approve it or ask for changes.
@@ -142,6 +158,8 @@ Open it with **Factory view** on the project page or the factory panel, or **Fac
 
 On tablets and phones the stages stack as sections you can fold, the figures wrap, and the PM chat opens from a button as a sheet from the bottom. Each stage is a labelled region and each card a button named after its number, title and state. A screen reader hears cards move politely ("#142 moved to Reviewing"), and with reduced motion on, cards don't animate.
 
+On the Board, each column shows how many items are active. The project page groups steps by bug, feature and documentation. Blue activity bars mark busy steps in both views. When a task moves, its issue number travels to the next step. With reduced motion, the indicators stay still.
+
 #### Board and Floor
 
 The toggle in the header, **Board | Floor**, picks how the view shows the factory:
@@ -149,9 +167,15 @@ The toggle in the header, **Board | Floor**, picks how the view shows the factor
 - **Board**, the default: the figures, the **Needs you** lane and the pipeline as stages and cards, as described above.
 - **Floor**: the factory as a 3D building, with every agent at the station for its step, showing what it's doing. See [Floor mode](#floor-mode).
 
-Floor takes the place of the figures and the pipeline: its budget dial and status board stand in for the figures, and the PM chat becomes part of the scene. The header, its counters and the side sheet stay the same in both modes. Your browser remembers which one you picked; if it remembered the pixel mode of earlier versions, it opens Floor. The toggle is one radio group: Tab reaches the chosen mode, and the arrow keys move between them.
+Floor takes the place of the figures and the pipeline: its budget dial and status board stand in for the figures, and the PM chat becomes part of the scene. On Floor, **Factory controls** (the three dots) holds the counters, storey tabs, full screen and less frequent actions. The power button beside it opens the kill switch. Your browser remembers which one you picked; if it remembered the pixel mode of earlier versions, it opens Floor. The toggle is one radio group: Tab reaches the chosen mode, and the arrow keys move between them.
 
 #### Floor mode
+
+Click the large screen above the Workshop or **App preview** to see the app at full size. **Follow activity** follows the last factory agent to use an open CodeDen browser. Pick a session to stay with that agent, or choose a thumbnail to compare earlier versions. **Open session** takes you to the agent's work. The preview only watches the browser. It never starts a server, opens a page or takes control.
+
+When no agent browser is active, the screen shows the latest saved screenshot. The strip holds up to 24 recent screenshots from this project's factory sessions, including archived ones. Until a factory agent uses the browser or takes a screenshot, the screen waits. Work in an external browser or terminal won't appear there.
+
+The speaker in the bottom toolbar turns on soft sounds for handoffs, merges and work needing attention. Listen for keystrokes as agents type, footsteps as they cross the room and little voices when they react. Select a character to hear its greeting. The floor remembers your choice on this device. It starts muted and stays quiet in hidden tabs. Reduced motion also silences sounds tied to the animations.
 
 **Floor** draws the factory as a 3D building, seen from above at an angle. Its ground storey, the **Workshop**, is a cutaway: the back and left walls stand at full height, the front and right are a low curb, and there's no roof, so every station is in view. The zones run across the floor in the board's order, each with its name painted on the floor and on a wall sign:
 
@@ -182,7 +206,7 @@ A dial on the back wall shows spend against the daily budget; without a budget i
 | **Done** | A green flash, then off | Wide smile | A hop and a small burst of confetti |
 | **Idle** (the PM, the scout between rounds) | Warm white, low | Small smile | Holds a mug and sways a little |
 
-Figures breathe, blink and sway a little, each in its own rhythm. A small paper **name tag** hangs from each one with its issue number and a glyph for its step (the PM, the scout and area reviewers show their role); tags hide when you zoom out, except on agents waiting for approval or failed.
+Figures breathe, blink and sway a little, each in its own rhythm. They give one another room in the aisles, turn to look at passing teammates and ease into each landing. The screen lights the desks and crew in front of it. A small paper **name tag** hangs from each one with its issue number and a glyph for its step (the PM, the scout and area reviewers show their role); tags hide when you zoom out, except on agents waiting for approval or failed.
 
 **Thought bubbles show the work as it happens.** When a live agent starts a tool call, a small bubble over its head says what it is: "Edit src/factory/queue.ts", "Run pnpm test", "Read DESIGN.md", "Search: withReviewer", with an icon for edits, commands, reads, searches, web pages and thinking, and the provider's mark in its corner. Without a recent tool call, it shows the start of the agent's latest reasoning or reply, cut to about 40 characters. Each agent has at most one bubble, which changes at most every two seconds and fades a few seconds after it appeared; an agent waiting for approval keeps its bubble. Bubbles only use what a title says: a command shows its program and subcommand ("Run pnpm test"), never its arguments, and anything that looks like a secret (a token, a password, credentials in a URL, a long key) is masked as `***`. Only agents with a live session are followed, from the moment the view opens, so no transcripts are loaded.
 
@@ -194,13 +218,13 @@ Figures breathe, blink and sway a little, each in its own rhythm. A small paper 
 
 **The repair bay** holds at most three crates, each with a count. Hover, focus or click a crate to see each item in it and why it stopped (for example "Stopped after 2 revise rounds; needs a re-review", "Rebuilt once and still conflicting", or "Yours to merge: protected area"), with **Retry** or **Open PR** right there. Retry does the same as on the item page.
 
-**A dark factory has a second storey, the Lookout.** It hovers over the back of the Workshop, joined to intake's pallet by a glass filing chute. The scout stands at a map table, and eight labelled pods, one per review area (Features, UX, Performance, Tech debt, Test gaps, Security, Bugs, Docs), each have their area reviewer; a pod's lamp and screen light only while its reviewer works this round. While the scout files its round's issues, capsules drop down the chute to the pallet. Tabs beside the mode toggle, **Workshop**, **Lookout** and **Both** (the default), each count their agents and show an amber dot when someone there waits on you. Focusing one storey slides the other aside and dims it, its windows lighting up in each agent's status colour, and the camera frames the storey you picked. The roster groups the crew by storey. A software factory has the Workshop alone and no tabs.
+**A dark factory has a second storey, the Lookout.** It hovers over the back of the Workshop, joined to intake's pallet by a glass filing chute. The scout stands at a map table, and eight labelled pods, one per review area (Features, UX, Performance, Tech debt, Test gaps, Security, Bugs, Docs), each have their area reviewer; a pod's lamp and screen light only while its reviewer works this round. While the scout files its round's issues, capsules drop down the chute to the pallet. Tabs in **Factory controls**, **Workshop**, **Lookout** and **Both** (the default), each count their agents and show an amber dot when someone there waits on you. Focusing one storey slides the other aside and dims it, its windows lighting up in each agent's status colour, and the camera frames the storey you picked. The roster groups the crew by storey. A software factory has the Workshop alone and no tabs.
 
-**Move around.** Drag to pan, and scroll or pinch to zoom, from a little wider than the whole building to about four times closer. **Fit**, in the bottom-right corner, or a double-click on the floor frames it all again. With reduced motion on, nothing loops, there's no confetti, figures appear at their new seats instead of walking, and the camera jumps instead of flying.
+**Move around.** Drag to pan, and scroll or pinch to zoom, from a little wider than the whole building to about four times closer. **Fit**, at the right end of the bottom toolbar, or a double-click on the floor frames it all again. With reduced motion on, nothing loops, there's no confetti, figures appear at their new seats instead of walking, and the camera jumps instead of flying.
 
-**The roster lists every agent.** The **Crew** drawer on the scene's left edge lists every agent as a button, in pipeline order and then the PM, the scout and its area reviewers, each with its role, issue and title, step, status, provider and model. Hover or focus a row for the agent's card; click it, or press Enter, to do what clicking the figure does. The roster starts open when the window is 1600 pixels wide or more, and its **Crew** header folds and opens it.
+**The roster lists every agent.** The **Crew** drawer on the scene's left edge lists every agent as a button, in pipeline order and then the PM, the scout and its area reviewers, each with its role, issue and title, step, status, provider and model. Hover or focus a row for the agent's card; click it, or press Enter, to do what clicking the figure does. Open it from **Crew** on the bottom toolbar. Select **Crew** again to fold it.
 
-Under the scene, a line says what it shows ("4 building, 1 in review, 3 merged today, 1 waiting for approval, 2 in the repair bay"), with how many items are still in flight while the factory drains, and updates for screen readers. With the kill switch on or the loop stopped, the lights dim to 40% and everyone stands still at their post. The PM chat docks beside the floor: on screens 1280 pixels wide and up it sits beside the scene and folds into a slim **PM chat** tab; narrower, the **PM chat** button (or the PM) opens it over the right side of the scene.
+A live summary for screen readers describes the scene ("4 building, 1 in review, 3 merged today, 1 waiting for approval, 2 in the repair bay"), with how many items are still in flight while the factory drains, and updates as work moves. With the kill switch on or the loop stopped, the lights dim to 40% and everyone stands still at their post. Open **PM chat** from the bottom toolbar or click the PM. On screens 1280 pixels wide and up it docks beside the scene. On narrower screens it opens over the right side of the scene.
 
 **On a phone** Floor shows one storey at a time (the tabs read **Workshop** and **Lookout**), the **Crew** button opens the roster as a sheet from the bottom with larger rows, and figures are easier to tap. Drag and pinch work as anywhere else.
 
@@ -211,6 +235,16 @@ Floor follows the light and dark themes. It loads only when you pick it. It draw
 Once a work item is finished (merged, reverted, rejected or failed), the factory [archives](workbench.md#archiving-and-worktree-cleanup) its sessions: the builder and its reviewers leave the sidebar and their worktrees are removed, so a busy factory fills neither your session list nor your disk. Nothing is lost. The branch, the checkpoints and the transcript stay, archived sessions are under the project's **Archived** filter, clicking the item on the panel still opens its session, and messaging an archived session brings it back with its worktree. A worktree with uncommitted changes is kept, as with any archive.
 
 Work that isn't finished keeps its sessions: a pull request escalated to you, a merge whose CI on the default branch is still being watched, and an item that failed only on the size limit while its pull request is open (the PM may still allow it). A session still finishing a turn is never cut off; it is archived once the turn ends. After a **Retry** that starts over (**Rebuild**, or a retry without an open pull request), the earlier attempt's sessions are archived the same way, unless they were archived already. Its pull request (and any the factory still had to close) is closed with a link once the new attempt's pull request is open; until then the panel lists it as superseded. A retry that re-reviews the open pull request keeps the builder (a revise round needs it) and lets the earlier reviewer go. The factory archives an item's sessions only once, so a session you unarchive stays, even through a retry. The scout and its area reviewers are long-lived and never archived this way.
+
+## Try the latest merged app
+
+Choose **Test app** on the project or pipeline, or the monitor with a play symbol on the 3D floor. Check the branch, commit and commands. **Start app** sets up a separate checkout on the computer running CodeDen. **Open app** opens the local address in your browser. Closing the dialog leaves the server running. Use **Stop** there to end it.
+
+CodeDen reads `devServer` and `setup` from `.codeden/project.json` on the GitHub default branch. For example, `{"devServer":{"command":"pnpm dev","cwd":"web","port":5173},"setup":["pnpm install --frozen-lockfile"]}`. Without a configured command it looks for a root package.json with a dev or start script and picks a package manager from the lockfile. Set the port when the server does not print its URL. Keep credentials outside source control. This checkout does not copy your untracked files or .env.
+
+Start only projects you trust. The commands and subsequent merged code run on your computer. CodeDen checks GitHub every 30 seconds while running and after factory merges. A new revision restarts the app, which can reset unsaved in-app state. Reopen or reload the browser tab if the app doesn't reconnect. Changed launch commands require another confirmation.
+
+After a merge CodeDen also fetches the default branch in the project folder. It only fast-forwards a clean checkout of that branch tracking the matching origin, without switching branches, stashing work or discarding local commits. The preview can follow GitHub even when local changes prevent that fast-forward.
 
 ## Who the factory works for
 
@@ -233,7 +267,11 @@ Other guards:
 
 A dark factory adds a **scout**: a long-lived agent that finds the work itself, so you can step back.
 
-When fewer than **Review when fewer than** (`minBacklog`, default 2) items wait to be classified or for an agent, and **Every (hours)** (`discoveryIntervalMin`, default 6 hours) has passed since its last round, the scout runs a **review round**. A threshold of 0 turns scheduled rounds off. **Run scout now** on the factory panel starts a round at any time, skipping the interval and the threshold:
+The scout keeps a backlog of work that can start. **Review when fewer than** (`minBacklog`, default 2) counts queued work without unresolved prerequisites. A productive round can refill a low queue after two minutes, or sooner after a merge. Empty rounds back off to the **Review interval** (`discoveryIntervalMin`, default 6 hours). Existing budget, slot and open PR limits still apply.
+
+The scout can file several steps of the roadmap together. It lists prerequisite issue numbers in `dependsOn` and in the issue body. Independent work can start immediately. Dependent work waits for the prerequisite PRs to merge, even if someone closes an issue without merging. The pipeline shows why work is waiting. Repeated empty rounds with no active work raise an inbox message.
+
+A threshold of 0 turns scheduled rounds off. **Run scout now** on the factory panel starts a round at any time, skipping the interval and the threshold:
 
 1. **Plan.** The scout looks at the app against the vision (what changed since its last round, what is open) and asks for at most **Review areas per round** (`discoveryPerRound`, default 2) review areas with `factory_plan_round`, each with a focus specific to this app.
 2. **Review.** Each review area gets an **area reviewer**: a long-lived reviewer agent focused on one area of the app (UI and UX, performance, security, features, bugs, code quality, test gaps or docs). Each reports findings with `factory_report_findings`.
@@ -275,12 +313,12 @@ Sessions you start yourself still ask you as usual, and so does the PM when you 
 CodeDen refuses to switch until all three are in place:
 
 1. **A GitHub project.** The factory works through issues, pull requests and checks.
-2. **A vision file**, `.codeden/VISION.md`, edited in the UI (**Vision** on the project page).
+2. **A vision file**, `.codeden/VISION.md`, edited in the UI (**Vision** on the project page). A `VISION.md` you keep at the project root works too: CodeDen uses it when `.codeden/VISION.md` is missing, and the Vision page then edits it. When both exist, `.codeden/VISION.md` wins.
 3. **A daily budget**, in USD or tokens (or both).
 
 Strongly recommended as well:
 
-- **CI on pull requests.** By default a repository without CI fails the CI check (`requireCi`).
+- **CI on pull requests.** CodeDen detects repositories without CI automatically. Add checks when you have a test suite to run on each pull request.
 - **Branch protection** on your default branch that requires those checks.
 - **An audit command** (for example `pnpm audit --prod`) for the security check.
 - **Protected areas** for anything you never want changed without you.
@@ -345,7 +383,7 @@ Anything here **always comes to you**: a pull request that touches it is escalat
 You can add more globs in the factory settings (**Protected paths**), on top of the vision's. Some files are always protected (see below):
 - CodeDen's own `.codeden/` folder, built in and impossible to switch off. It holds `project.json` (setup commands that run in every new worktree, and the checks), `VISION.md` and the automations that run on a schedule. The escalation names the file and why.
 - License files, also built in: `LICENSE`, `LICENCE`, `UNLICENSE`, `COPYING` and `NOTICE` at any depth, bare, as prose (`LICENSE.md`, `NOTICE.txt`) or with a variant (`LICENSE-MIT`, `COPYING.LESSER`), and anything in a `LICENSES/` folder. Licensing always goes to a person. Code that shares the name (`Notice.tsx`, `license.ts`) doesn't count; add a glob to the vision to protect it too.
-- The vision file itself, wherever the project keeps it.
+- The vision file itself, wherever the project keeps it, and a `VISION.md` at the project root either way (adding one can switch the vision).
 - Deploy files.
 
 ## Merge checks
@@ -356,20 +394,34 @@ Every check must pass before a pull request is ready to merge. Results are recor
 |---|---|
 | **Protected areas** | No changed path is under `.codeden/`, is a license file, or matches a protected glob, the vision file or a deploy file, and no protected topic is mentioned. Paths match whatever their case (`.CODEDEN/` counts as `.codeden/`), and a renamed or copied file counts under its old path as well as its new one. A failure escalates the PR to you |
 | **Size** | The change is within **Largest change** (`maxChangedLines`, default 5,000 added + deleted lines) and **Most files changed** (`maxChangedFiles`, no limit by default). Lockfiles and generated or vendored files (such as drizzle-kit's migration snapshots) don't count. The PM can allow a bigger change that can't be split |
-| **CI** | The PR's checks are green. While the PR has merge conflicts it waits for them to be rebased away (GitHub runs no CI on a conflicting PR). No checks on the head commit wait 10 minutes from when that head appeared, then count as "CI never started" (see [below](#failures-outside-the-work)), unless `requireCi` is off |
-| **Review** | The independent reviewer approves against the issue, the spec and the vision. Skipped for docs-only changes in the docs pipeline |
-| **Tests** | Test files changed (or the change is only docs or config), and the reviewer agrees the tests the change needs exist |
+| **CI** | The PR's checks are green. While the PR has merge conflicts it waits for them to be rebased away (GitHub runs no CI on a conflicting PR). When no checks appear, CodeDen checks branch rules and active workflows immediately. If the PR reported checks before, it gives them a minute to start on a new commit. It skips CI only when no check is expected. Required checks and unreadable status go to the inbox after ten minutes. Running checks get the watch timeout (at least an hour). Changing the head restarts the clock |
+| **Review** | The independent reviewer approves against the issue, the spec and the vision. Skipped for docs-only changes in the docs pipeline, and for work that reached review while [reviews were off](#turning-reviews-off) ("Review disabled in settings") |
+| **Tests** | Test files changed (or the change is only docs or config), and the reviewer agrees the tests the change needs exist. Without a review, a code change must come with test changes |
 | **Test results** | The PR description has a `## Test results` section, or test output was attached with `attach_evidence`. Skipped when no code changed |
-| **Security** | Your `auditCommand`, run in the builder's worktree, passes, and the reviewer raised no security concerns. A concern always blocks, so an approval can't list one; the reviewer's non-blocking **follow-ups** never fail this or any other check (see below) |
+| **Security** | Your `auditCommand`, run in the builder's worktree, passes, and the reviewer raised no security concerns. A concern always blocks, so an approval can't list one; the reviewer's non-blocking **follow-ups** never fail this or any other check (see below). Without a review, only the audit command applies |
 | **Screenshots** | If UI files changed, screenshots were attached with `attach_evidence` |
 
 **A moved file counts under both paths.** A renamed or copied file counts as changed at its old path as well as its new one, because moving it removes it from the old path. So moving code into `docs/` is a code change, not a docs-only one: it is reviewed, even in the docs pipeline, and needs tests and test results. Moving a UI file elsewhere needs screenshots, and moving code into a vendored or generated folder still counts towards the size.
 
-A failed check (other than size) starts a **revise round**: the builder gets the failures and fixes them in the same branch, up to `maxFixAttempts` rounds; after that the item fails and counts towards the pause limit. A builder session that died is resumed by the revise message. CI that never started is no code problem, so it never starts a revise round (see [Failures outside the work](#failures-outside-the-work)). A review verdict that arrives after a revise round started goes to the builder as part of that round; one that arrives after the item failed is kept on the item.
+A failed check (other than size) starts a **revise round**: the builder gets the failures and fixes them in the same branch. A review asking for changes gets one while the reviewer has reviewed fewer times than **Review rounds** (`maxReviewRounds`), any other failed check while the item has had fewer revise rounds than **Fix rounds** (`maxFixAttempts`); after that the item fails and counts towards the pause limit. A builder session that died is resumed by the revise message. CI that never started is no code problem, so it never starts a revise round (see [Failures outside the work](#failures-outside-the-work)). A review verdict that arrives after a revise round started goes to the builder as part of that round; one that arrives after the item failed is kept on the item.
 
 **Red CI on the default branch isn't the PR's fault.** While CI on the default branch is red, every PR's CI runs on top of it and fails the same checks. A PR whose CI fails only checks that also fail on the default branch waits for it instead of going back to its builder: its CI check says "CI on main is red (…), and this PR fails only those checks: waiting for main to be green again", and nothing is counted against it. The merge queue passes over it, so the fix for the default branch can still merge. Once CI on the default branch is green, the factory brings the PR up to date (**Update branch**, no agent), CI runs again, and the PR is judged on that run: it merges when it passes, and gets a revise round when it fails. A PR that fails a check the default branch passes gets its revise round as usual. Work an earlier version failed this way (within the last week) goes back to verification by itself once the default branch is green.
 
 **Follow-ups never block.** Besides its verdict, the reviewer can list up to 5 **follow-ups**: things worth doing that can wait for their own issue, each a title with an optional severity (`low`, `medium`, `high`) and area. They never fail a check or start a revise round. When the PR merges, the item keeps them. In the software factory they're listed on the item page under **Follow-ups**, each with **File issue**. A dark factory **holds the low and medium ones for the scout** (see [Held review follow-ups](#held-review-follow-ups)), where they compete with its area reviewers' findings for the round's **Issues per round**; a `high`-severity follow-up, or one in the `security` area, is filed at once as an issue labelled `codeden-factory` and `codeden-follow-up` and linked to the PR, outside the round's limit. With scheduled scout rounds off (`minBacklog` 0) a dark factory files every follow-up at once. A follow-up whose title matches an open issue is linked to that issue instead, and none is filed twice.
+
+### Turning reviews off
+
+Reviews take time and credits. If you're happy to let the builder's work go on without one, turn off **Review pull requests** in the factory's **Settings** (under Merge checks), or set **Review rounds** to 0, which does the same: the switch turns off, and the rounds can't be edited until you turn reviews back on. Reviews are on for every project until you turn them off.
+
+Pull requests go to the merge checks without an agent review. CI and the automatic checks still apply:
+
+- After the builder opens its pull request (a bug after Reproduce and Create fix, a feature after Analyze and Implement), it goes straight to the merge checks. No reviewer session starts.
+- The **Review** check is skipped with "Review disabled in settings". CI must still pass, and the size limit, the tests check, protected areas, test results, screenshots, your audit command and **PRs open at most** all still apply. Without a reviewer to say a change needs no tests, a code change must come with test changes.
+- A failed check still goes back to the builder, up to **Fix rounds** times.
+- Work let in from an untrusted author is still never merged automatically: it waits for you, as always.
+- The setting is read when work reaches review. Work already in review when you turn reviews off finishes its review; work that went on without one isn't reviewed when you turn them back on. **Retry** decides again.
+
+While reviews are off, the pipeline diagram greys out **Review fix** and **Review feature** and their **Revise** loops; hovering says "Reviews have been disabled in the settings." The Factory view greys out the **Reviewing** heading too, though pull requests still wait there for CI and the checks.
 
 **Too large is different.** A revise round can't make work smaller without cutting scope, so a size failure skips it and doesn't count towards the pause limit. Instead the PM is woken to split the work into smaller issues, or, when it can't be split (an initial scaffold, a stack migration), allow it with `factory_allow_large_change`.
 
@@ -420,11 +472,11 @@ Not covered: a pull request the reviewer rejected (the change shouldn't exist), 
 An item that failed for a reason outside its code goes back by itself on the next check after the cause is gone: to verification when its PR is open (the PR is picked up again, not redone), otherwise to building, with a message to the builder to carry on. These failures never count towards pausing the loop, and an item is put back at most three times. They are:
 - the builder or reviewer session died: an error, a runner restart, a message that raced a running turn. It goes back once the runner offers that provider again;
 - the builder session is gone: a fresh builder picks the work up, or an integrator looks after its open PR;
-- CI never started on the head commit although GitHub Actions are on. The factory starts it again: it updates the branch when the PR is behind the default branch, otherwise the builder pushes an empty commit. When the builder's session is gone, an integrator takes the PR over to push it, once an agent is free. CI isn't timed out until that happened.
+- A configured CI workflow never started on the head commit. The factory starts it again: it updates the branch when the PR is behind the default branch, otherwise the builder pushes an empty commit. When the builder's session is gone, an integrator takes the PR over to push it, once an agent is free. CI isn't timed out until that happened.
 
 What the item still owes comes back with it. If the reviewer hadn't re-checked a conflict resolution yet, a fresh reviewer does, and the earlier approval doesn't count until that re-check approves.
 
-Items that failed this way before this was added are recognised by their reason and recovered too.
+If an older version stopped a pull request because the repository had no CI, the factory rechecks it automatically on its next active cycle. Leave **Wait for configured CI** on. CodeDen skips CI when no checks apply and still enforces the other merge requirements.
 
 ### Closed issues settle their work
 
@@ -439,7 +491,7 @@ This also covers a builder that finished without a pull request because there wa
 Three things go to your inbox and to the project manager, because the factory can't settle them by itself:
 - an item whose PR still conflicts after its one rebuild;
 - a protected area;
-- CI that can never run: GitHub Actions turned off, or no active workflow. Turn them on and retry the item, or turn off **Require CI**.
+- Missing required checks or a CI status CodeDen cannot verify. Check GitHub access, branch rules and workflow triggers, then retry the item.
 
 In a dark factory each one arrives as a [recorded decision](#nobody-waits-on-you-in-a-dark-factory) flagged for you, so the daily digest lists it. Nothing waits silently on a PR.
 
@@ -452,7 +504,7 @@ Settings are **enforced by the server**, never left to agent judgement. Open the
 | Merge automatically (`autoMerge`) | off | Off: every PR waits for you. On: trusted work merges once every check passes. Work let in from an untrusted author always waits |
 | Merge policy (`mergePolicy`) | `fast` | With auto-merge on, what happens to a queued PR that is behind the default branch. `fast`: it merges on its own CI unless GitHub reports a conflict, and is re-tested first only when it and the new commits both changed dependency files or both changed migrations, or while the default branch is red. `strict`: it is always brought up to date and re-tested, one PR at a time. See [the merge queue](#the-factory-looks-after-its-pull-requests) |
 | Trusted authors (`trustedAuthors`) | none | GitHub logins whose issues are taken on, besides the account CodeDen uses |
-| Daily budget (USD and/or tokens) | required | The loop pauses until the next day when today's spend reaches it |
+| Daily budget (USD and/or tokens) | required | The loop pauses until the next day when today's spend reaches it, unless you [reset today's budget](factory-loop.md#resetting-todays-budget) |
 | Per-item cap (`itemBudget`, USD and/or tokens) | off | An item that spends it (every session that worked on it, since it was last retried) has its sessions stopped and waits for you as stuck; Retry gives it the same again. See [Spend per item](factory-loop.md#spend-per-item) |
 | Agents at once (`maxConcurrentSessions`) | 2 | The swarm: builders, reviewers, the scout and its area reviewers share it; reviews, fixes and rebases get a free agent first |
 | Auto-merges per day (`maxMergesPerDay`) | 5 | With auto-merge on, also caps the builds in flight |
@@ -468,24 +520,28 @@ Settings are **enforced by the server**, never left to agent judgement. Open the
 | `spotCheckPercent` | Spot-check share of automatic merges (%), the share [set aside for a person's look](#spot-checks); empty: the default, `0`: off | `null` (10 in a dark factory, 0 otherwise) |
 | `maxOpenPrs` | PRs open at most (the [work-in-progress limit](#finish-before-starting); empty: the same as Agents at once) | `null` (Agents at once) |
 | `maxChangedLines` / `maxChangedFiles` | Merge checks: Largest change (lines) / Most files changed | `5000` / no limit (`null` turns either off) |
-| `maxFixAttempts` | Merge checks: Revise rounds (after a review asking for changes or a failed check; then the item fails) | `2` |
+| `reviews` | Merge checks: Review pull requests (off: pull requests go to the merge checks [without an agent review](#turning-reviews-off)) | `true` |
+| `maxReviewRounds` | Merge checks: Review rounds (how many times the reviewer may review a pull request before a request for changes fails the item; `0` turns reviews off). Settings saved before review rounds existed read as their old revise rounds plus one, which reviews exactly as before | `3` |
+| `maxFixAttempts` | Merge checks: Fix rounds (revise rounds before a failed CI run or merge check fails the item; revisions a review asked for count too) | `2` |
 | `watchTimeoutMin` | Merge checks: Watch main CI (minutes) (after an automatic merge; a failure while watched reverts it) | `120` |
-| `requireCi` | Merge checks: Require CI | `true` |
+| `requireCi` | Merging: Wait for configured CI | `true` |
 | `learnFromReviews` | Merge checks: Learn from reviews (reviewers record [lessons](#lessons-the-factory-learns-from-its-reviews), and new builders and reviewers get them) | `true` |
 | `auditCommand` | Merge checks: Audit command | none |
 | `minBacklog` | The scout: Review when fewer than (issues waiting; `0` turns scheduled rounds off) | `2` |
-| `discoveryIntervalMin` | The scout: Every (hours) | `360` (minutes) |
+| `discoveryIntervalMin` | The scout: Review interval (hours) | `360` (minutes) |
 | `discoveryPerRound` | The scout: Review areas per round | `2` |
 | `maxIssuesPerRound` | The scout: Issues per round | `3` |
-| `builderProvider` / `builderModel` | Agents: Builder provider / Builder model (feature and bug builds, and docs builds unless a docs builder is chosen) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) |
-| `docsBuilderProvider` / `docsBuilderModel` | Agents: Docs builder provider / Docs builder model (builds of docs items) | `null` (**Same as builders**) / `null` (the provider's default) |
+| `builderProvider` / `builderModel` / `builderEffort` | Agents: Builder provider / Builder model / Builder effort (feature and bug builds, and docs builds unless a docs builder is chosen) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) / `null` (the model's default) |
+| `docsBuilderProvider` / `docsBuilderModel` / `docsBuilderEffort` | Agents: Docs builder provider / Docs builder model / Docs builder effort (builds of docs items) | `null` (**Same as builders**) / `null` (the provider's default) / `null` (the model's default) |
 | `scoutProvider` / `scoutModel` | The scout: Scout provider / Scout model (the scout and its area reviewers) | `auto` (**Automatic**: the project's provider, else the agent role's) / `null` (the provider's default) |
-| `reviewerProvider` / `reviewerModel` | Agents: Reviewer provider / Reviewer model | `auto` (**Automatic**: a different provider from the builder's) / `null` (the provider's default) |
+| `reviewerProvider` / `reviewerModel` / `reviewerEffort` | Agents: Reviewer provider / Reviewer model / Reviewer effort | `auto` (**Automatic**: a different provider from the builder's) / `null` (the provider's default) / `null` (the model's default) |
 | `reviewerFallback` | Agents: When the reviewer's provider is unavailable | `builder` |
 | `areas` (dark factory: the review areas the scout may use) | API only | all eight |
 | `idleGraceMin` (minutes a builder or reviewer may stay idle after its last turn, once reminded of its step, before the item or review fails) | API only | `10` |
 
 **Agents.** This section picks who builds and who reviews. A reviewer on a different provider from the builder gives the most independent review, which is what **Automatic** does. A model applies only to a provider you chose; with **Automatic**, each provider uses its default model. Changing a provider resets its model to **Provider default**.
+
+**Effort** sets how hard the builder, docs builder or reviewer's model thinks: **Model default** (the default), or one of the levels the chosen model offers (Low, Medium, High and so on). It is off under **Automatic** and for a model without effort levels, and changing the provider or the model sets it back to **Model default**. Like the model, it applies only on the provider you chose: work that falls back to another provider runs at that model's default, and a level the model no longer offers is left out when the session starts.
 
 **Route work to the model it needs.** Sending simple, well-scoped work to a cheaper model and hard work to a stronger one is the main lever on agent cost. The [scorecard](#the-scorecard) shows whether the cheaper model causes rework.
 
@@ -503,7 +559,7 @@ New builders, reviewers and scouts start only on an **available** provider: inst
 
 The item's page notes when a review didn't run where the settings asked, and why.
 
-**Failures the factory handles don't wait on you.** When one of its reviewers or builders can't start on its provider (a CLI too old, signed out, not installed) or its session dies, the factory starts the work again by itself, on another provider when that one can't run. The failure is recorded on the item ("The reviewer stopped: Gemini CLI is too old … A fresh reviewer starts on an available provider"), as an already settled **Failed run** in the inbox's history, and in the daily digest under **Failures it handled on its own**. It is never counted as waiting on you, in the inbox, the Factory view's **Needs you** or the digest. What does need you still raises its own item: a paused loop, stuck work, a protected area.
+**Failures the factory handles don't wait on you.** When one of its reviewers or builders can't start on its provider (a CLI too old, signed out, not installed) or its session dies, the factory starts the work again by itself, on another provider when that one can't run. The failure is recorded on the item ("The reviewer stopped: Antigravity CLI is too old … A fresh reviewer starts on an available provider"), as an already settled **Failed run** in the inbox's history, and in the daily digest under **Failures it handled on its own**. It is never counted as waiting on you, in the inbox, the Factory view's **Needs you** or the digest. What does need you still raises its own item: a paused loop, stuck work, a protected area.
 
 Spend comes from the same ledger as the [usage reports](usage-and-costs.md).
 
@@ -548,6 +604,8 @@ Everything in the UI is also available over the local API (with the install toke
 |---|---|
 | `GET /api/projects/:id/factory` | Panel status (items with their pipeline step and how long they've been in it, ignored issues, the scout, and for the Factory view: its figures in `stats`, in `viewRecent` the escalations, open or recent failures and today's merges that the capped `recent` list can leave out, and each item's `ownedPr`) |
 | `GET /api/projects/:id/factory/scorecard?days=30` | [The scorecard](#the-scorecard) over the last 7, 30 (the default) or 90 days: `builders`, `reviewers` and `pairs`, each a list of rows by provider and model. Any other `days` is a 400 |
+| `GET /api/projects/:id/factory/step-times?range=30d` | [Time per step](#time-per-step) over the last `7d`, `30d` (the default) or `all` time: `pipelines` (bug, feature, docs), each with its `steps` and their `items`, `elapsed` and `agent` time (`totalMs`, `averageMs`, `medianMs`). Any other `range` is a 400 |
+| `GET /api/projects/:id/factory/items/:itemId/step-times` | One item's time per step, all time: each step it entered, with `visits`, `elapsedMs`, `agentMs` and whether it is there now |
 | `PUT /api/projects/:id/autonomy` | `{ mode, limits?, tuning? }` (`mode`: `software_factory` or `dark_factory`; the old `autopilot` still reads as `software_factory`) |
 | `GET` / `PUT /api/projects/:id/vision` | Read or write the vision |
 | `POST /api/projects/:id/factory/admit` | `{ itemId, type? }`: let an ignored issue in |
@@ -562,6 +620,7 @@ Everything in the UI is also available over the local API (with the install toke
 | `DELETE /api/projects/:id/factory/lessons/:lessonId` | Forget a lesson: it leaves the briefs and is never learned again (404 `lesson_not_found`). The panel status lists the lessons in force in `lessons` |
 | `POST /api/projects/:id/kill-switch`, `POST /api/factory/kill-switch` | `{ on: true }` |
 | `POST /api/projects/:id/factory/resume` | Clear a pause |
+| `POST /api/projects/:id/factory/reset-budget` | **Reset budget**: today's spend so far stops counting toward the daily budget and a pause for the budget ends; returns the panel status (`budgetResetAt`). Usage and the digest still report the whole day |
 | `POST /api/projects/:id/factory/tick` | Run the regular check now (**Check now**); providers skipped after a sign-in failure are tried again |
 | `POST /api/projects/:id/factory/scout` | Dark factory: start a scout round now (**Run scout now**); `409 scout_unavailable` with the reason when it can't |
 | `POST /api/projects/:id/factory/digest` | Today's digest now |

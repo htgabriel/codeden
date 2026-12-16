@@ -1,4 +1,5 @@
 import {
+  type BrowserAgentAction,
   type BrowserDialog,
   type BrowserDialogClosed,
   type BrowserEngine,
@@ -10,20 +11,28 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ApiRequestError, useClient } from "@/lib/api";
 import type { BrowserChannel, BrowserConnection } from "@/lib/api/feature-apis";
+import { i18n } from "@/lib/i18n";
 
 export type FrameMessage = Extract<BrowserServerMessage, { type: "frame" }>;
 export type AppliedViewport = Omit<Extract<BrowserServerMessage, { type: "viewport" }>, "type">;
 
 /** Tell the user about a dialog that closed without them: the agent or the timeout answered. */
 function noteClosed(closed: BrowserDialogClosed): void {
-  const what = closed.type === "beforeunload" ? '"Leave this page?"' : `a ${closed.type}`;
+  const t = i18n.t;
+  const what = t(`workbench.browser.dialogClosed.kinds.${closed.type}`);
   if (closed.by === "timeout") {
     const minutes = Math.round(DIALOG_TIMEOUT_MS / 60_000);
-    toast(`Dismissed ${what} nobody answered`, {
-      description: `${closed.message || "The page"} waited ${minutes} minutes.`,
+    toast(t("workbench.browser.dialogClosed.timeout", { what }), {
+      description: t("workbench.browser.dialogClosed.waited", {
+        page: closed.message || t("workbench.browser.dialogClosed.thePage"),
+        minutes,
+      }),
     });
   } else if (closed.by === "agent") {
-    toast(`The agent ${closed.accepted ? "accepted" : "dismissed"} ${what}`, {
+    const key = closed.accepted
+      ? "workbench.browser.dialogClosed.agentAccepted"
+      : "workbench.browser.dialogClosed.agentDismissed";
+    toast(t(key, { what }), {
       description: closed.message || undefined,
     });
   }
@@ -41,6 +50,7 @@ export interface SessionBrowser {
   viewport: AppliedViewport | null;
   /** An agent is driving the browser right now (or was a moment ago). */
   agentActing: boolean;
+  agentAction?: BrowserAgentAction;
   /**
    * The page dialogs (alert, confirm, prompt) waiting for an answer, as the server last listed
    * them (it sends the whole list after every reconnect): their pages are paused.
@@ -74,7 +84,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
   const [tabs, setTabs] = useState<BrowserTab[]>([]);
   const [engine, setEngine] = useState<BrowserEngine | null>(null);
   const [viewport, setViewport] = useState<AppliedViewport | null>(null);
-  const [agentActing, setAgentActing] = useState(false);
+  const [activity, setActivity] = useState<Extract<BrowserServerMessage, { type: "agent" }>>();
   const [dialogs, setDialogs] = useState<BrowserDialog[]>([]);
   const frameListeners = useRef(new Set<(f: FrameMessage) => void>());
   /** The newest frame, replayed to new listeners (it can arrive before the canvas mounts). */
@@ -96,7 +106,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
     setOpen(null);
     setEngine(null);
     setViewport(null);
-    setAgentActing(false);
+    setActivity(undefined);
     setDialogs([]);
     lastFrame.current = null;
     const offConn = ch.onConnection(setConnection);
@@ -106,7 +116,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
         setTabs(msg.tabs);
         setEngine(msg.open ? (msg.engine ?? "runner") : null);
         if (!msg.open) {
-          setAgentActing(false);
+          setActivity(undefined);
           setDialogs([]);
         }
       } else if (msg.type === "dialogs") {
@@ -116,7 +126,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
         const { type: _t, ...applied } = msg;
         setViewport(applied);
       } else if (msg.type === "agent") {
-        setAgentActing(msg.acting);
+        setActivity(msg.acting ? msg : undefined);
       } else if (msg.type === "tabs") {
         if (msg.tabs.length === 0) {
           // The browser closed (agent, session stop or another viewer): start a fresh viewer
@@ -166,7 +176,8 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
       activeTab: tabs.find((t) => t.active) ?? tabs[0],
       engine,
       viewport,
-      agentActing,
+      agentActing: Boolean(activity),
+      agentAction: activity?.action,
       dialogs,
       channel,
       onFrame,
@@ -174,13 +185,13 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
       async openBrowser(url) {
         // Over the viewer socket, so opening and watching happen together server-side.
         if (channel) return channel.open(url);
-        const res = await run("Couldn't open the browser", () =>
+        const res = await run(i18n.t("workbench.browser.openFailed"), () =>
           client.browser.open(sessionId, url, native || undefined),
         );
         if (res) setTabs(res.tabs);
       },
       async closeBrowser() {
-        await run("Couldn't close the browser", () => client.browser.close(sessionId));
+        await run(i18n.t("workbench.browser.closeFailed"), () => client.browser.close(sessionId));
         setOpen(false);
         setTabs([]);
         // A fresh viewer socket waits for the next open (by you or the agent).
@@ -197,7 +208,7 @@ export function useSessionBrowser(sessionId: string, native = false): SessionBro
     tabs,
     engine,
     viewport,
-    agentActing,
+    activity,
     dialogs,
     onFrame,
   ]);

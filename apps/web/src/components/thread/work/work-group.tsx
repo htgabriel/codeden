@@ -2,7 +2,8 @@ import { ChevronRight, Layers } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ImageGallery, ImageThumbnail } from "@/components/common/image-viewer";
 import { useClient } from "@/lib/api";
-import { duration, plural } from "@/lib/format";
+import { duration } from "@/lib/format";
+import { useTranslation } from "@/lib/i18n";
 import {
   summarizeWork,
   type WorkEntry,
@@ -18,12 +19,16 @@ const isEntry = (s: WorkStep): s is WorkEntry => s.kind !== "hook_run";
 
 /** Images produced by `generate_image` calls stay visible even when the group is collapsed. */
 function GeneratedImages({ entries }: { entries: WorkStep[] }) {
+  const { t } = useTranslation();
   const client = useClient();
   const ids = entries.filter(isEntry).flatMap(imageArtifacts);
   if (ids.length === 0) return null;
   const images = ids.map((id, i) => ({
     src: client.artifactUrl(id),
-    name: ids.length > 1 ? `Generated image ${i + 1}` : "Generated image",
+    name:
+      ids.length > 1
+        ? t("workbench.work.generatedImageN", { n: i + 1 })
+        : t("workbench.work.generatedImage"),
   }));
   return (
     <ImageGallery images={images}>
@@ -36,7 +41,7 @@ function GeneratedImages({ entries }: { entries: WorkStep[] }) {
           >
             <img
               src={client.artifactUrl(id)}
-              alt="Generated"
+              alt={t("workbench.work.generated")}
               className="h-40 w-auto object-cover transition-transform duration-300 group-hover/img:scale-[1.02]"
             />
           </ImageThumbnail>
@@ -47,17 +52,37 @@ function GeneratedImages({ entries }: { entries: WorkStep[] }) {
 }
 
 /** One step's row: a tool call or reasoning, or a hook run. */
-function StepRow({ sessionId, step }: { sessionId: string; step: WorkStep }) {
-  return isEntry(step) ? <ToolRow sessionId={sessionId} entry={step} /> : <HookRow run={step} />;
+function StepRow({
+  sessionId,
+  step,
+  paused,
+}: {
+  sessionId: string;
+  step: WorkStep;
+  paused?: boolean;
+}) {
+  return isEntry(step) ? (
+    <ToolRow sessionId={sessionId} entry={step} paused={paused && step.status === "in_progress"} />
+  ) : (
+    <HookRow run={step} />
+  );
 }
 
 /** A group's steps, with consecutive succeeded hook runs folded into one row. */
-function Steps({ sessionId, entries }: { sessionId: string; entries: WorkStep[] }) {
+function Steps({
+  sessionId,
+  entries,
+  paused,
+}: {
+  sessionId: string;
+  entries: WorkStep[];
+  paused?: boolean;
+}) {
   return workSegments(entries).map((segment) =>
     segment.type === "hooks" ? (
       <HookBatchRow key={segment.key} runs={segment.runs} />
     ) : (
-      <StepRow key={segment.step.id} sessionId={sessionId} step={segment.step} />
+      <StepRow key={segment.step.id} sessionId={sessionId} step={segment.step} paused={paused} />
     ),
   );
 }
@@ -79,13 +104,14 @@ export function WorkGroup({
   live: boolean;
   focusItemId?: string;
 }) {
+  const { t } = useTranslation();
   const holdsFocus = Boolean(focusItemId && entries.some((e) => e.id === focusItemId));
   const [open, setOpen] = useState(holdsFocus);
   useEffect(() => {
     if (holdsFocus) setOpen(true);
   }, [holdsFocus]);
   const work = entries.filter(isEntry);
-  if (entries.length === 1 && entries[0]) {
+  if (entries.length === 1 && entries[0] && (live || entries[0].status !== "in_progress")) {
     return (
       <div>
         <StepRow sessionId={sessionId} step={entries[0]} />
@@ -96,11 +122,12 @@ export function WorkGroup({
   if (work.length === 0) return <Steps sessionId={sessionId} entries={entries} />;
   const hooks = entries.length - work.length;
   const current = live ? [...entries].reverse().find((e) => e.status === "in_progress") : undefined;
+  const paused = !live && work.some((e) => e.status === "in_progress");
   const failed = work.filter((e) => e.status === "failed").length;
   const total = work.reduce((ms, e) => ms + (e.kind === "tool_call" ? (e.durationMs ?? 0) : 0), 0);
   const meta = [
-    plural(work.length, "step"),
-    ...(hooks > 0 ? [plural(hooks, "hook")] : []),
+    t("workbench.work.steps", { count: work.length }),
+    ...(hooks > 0 ? [t("workbench.work.hooks", { count: hooks })] : []),
     ...(total > 0 ? [duration(total)] : []),
   ].join(" · ");
 
@@ -110,19 +137,21 @@ export function WorkGroup({
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="group/wg flex h-[26px] pointer-coarse:h-10 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-[13px] transition-colors hover:bg-accent/50"
+        className="group/wg flex min-h-8 pointer-coarse:min-h-11 w-full min-w-0 items-center gap-2 rounded-lg border border-border/70 bg-muted/30 px-2.5 text-left text-[13px] transition-colors hover:bg-accent/50"
       >
         <span className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">
           <Layers className="size-3.5" />
         </span>
-        <span className="min-w-0 truncate text-muted-foreground">{summarizeWork(entries)}</span>
+        <span className="min-w-0 truncate text-muted-foreground">
+          {paused ? t("extra.work.waitingInput") : summarizeWork(entries)}
+        </span>
         {failed > 0 && (
           <span className="shrink-0 rounded bg-status-failed/12 px-1.5 text-3xs font-medium text-status-failed">
-            {failed} failed
+            {t("workbench.work.failed", { count: failed })}
           </span>
         )}
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
-          <span className="text-3xs text-muted-foreground/60 tabular-nums">{meta}</span>
+          <span className="text-3xs text-muted-foreground tabular-nums">{meta}</span>
           <ChevronRight
             className={cn(
               "size-3 text-muted-foreground/60 transition-transform",
@@ -134,14 +163,18 @@ export function WorkGroup({
 
       {open ? (
         <div className="relative mt-0.5 ml-[13px] border-l border-border pl-2.5">
-          <Steps sessionId={sessionId} entries={entries} />
+          <Steps sessionId={sessionId} entries={entries} paused={paused} />
         </div>
       ) : (
         current && (
           <div
             className="relative mt-0.5 ml-[13px] border-l border-border pl-2.5"
             title={
-              isEntry(current) ? `Now: ${entryLabel(current).verb}` : `Now: ${current.event} hook`
+              isEntry(current)
+                ? t("workbench.work.now", { what: entryLabel(current).verb })
+                : t("workbench.work.now", {
+                    what: t("workbench.hooks.event", { event: current.event }),
+                  })
             }
           >
             <StepRow sessionId={sessionId} step={current} />

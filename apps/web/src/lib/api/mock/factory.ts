@@ -7,9 +7,11 @@ import {
   FactoryLoop,
   FactoryStatus,
   FactoryTuning,
+  FactoryTuningPatch,
   type FactoryWorkItem,
   type GitHubIssueRef,
   type Investigation,
+  isBudgetPause,
   isFactoryMode,
   lessonKey,
   parseVision,
@@ -32,6 +34,7 @@ import {
   fileMockSpotCheckIssue,
   spotCheckOf,
 } from "./factory-spot-checks";
+import { demoItemStepTimes, demoStepTimes } from "./factory-step-times";
 import type { FixtureWorkItem } from "./fixtures/factory-fixture-types";
 import { defaultFactoryLimits, factoryFor, visionDoc } from "./fixtures/ops";
 import type { MockWorld } from "./world";
@@ -97,6 +100,8 @@ const MOCK_APPROVAL: ReviewVerdict = {
 
 const FINISHED = ["merged", "reverted", "rejected", "failed", "escalated"];
 const OWNING = ["backlog", "building", "verifying", "escalated", "failed"];
+/** Stages before review: the demo reviews everything that reached it. */
+const UNREVIEWED = ["candidate", "ignored", "backlog", "building"];
 
 /** No agent has worked on items in these stages yet. */
 const UNSTARTED = ["candidate", "ignored", "backlog"];
@@ -150,6 +155,7 @@ function work(w: FixtureWorkItem, limits?: Pick<FactoryLimits, "itemBudget">): F
     source: w.workKey.startsWith("issue:") ? "issue" : "discovery",
     specApproval: w.specApproval ?? null,
     attempts: w.attempts ?? 0,
+    agentReview: UNREVIEWED.includes(w.stage) ? null : true,
     reason:
       w.reason ??
       (w.stage === "rejected"
@@ -167,6 +173,8 @@ function work(w: FixtureWorkItem, limits?: Pick<FactoryLimits, "itemBudget">): F
     ownedPr:
       OWNING.includes(w.stage) && (w.pr?.state === "open" || w.pr?.state === "draft") ? w.pr : null,
     recovering: w.stage === "failed" && w.failureKind === "infrastructure",
+    // No fixture was stopped on purpose (`stop_session` with a reason).
+    stoppedOnPurpose: false,
     checks: w.checks ?? null,
     stepSince: since,
     mergedAt: w.stage === "merged" || w.stage === "watching" ? since : null,
@@ -216,6 +224,8 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
     ];
   };
   let spotIssues = 0;
+  /** Tuning saved from the settings, per project (only what was sent). */
+  const tunings = new Map<string, FactoryTuningPatch>();
   const project = (id: string) => world.snapshot.projects.find((p) => p.id === id);
   const status = (projectId: string): FactoryStatus => {
     const cached = world.factory.get(projectId);
@@ -227,8 +237,11 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       p?.factoryLimits ?? defaultFactoryLimits,
     );
     const toWork = (w: FixtureWorkItem) => work(w, f.limits);
-    // Spec approval is on where a spec waits for it.
-    const tuning = FactoryTuning.parse({ specApproval: f.inProgress.some((w) => w.specApproval) });
+    // Spec approval is on where a spec waits for it; saved knobs (reviews off, say) on top.
+    const tuning = FactoryTuning.parse({
+      specApproval: f.inProgress.some((w) => w.specApproval),
+      ...tunings.get(projectId),
+    });
     const s = FactoryStatus.parse({
       ...f,
       experimental: isFactoryMode(f.mode),
@@ -406,14 +419,64 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
 
   return {
     status: (id) => delay(status(id), 140),
+    preview: async (_id, action) => ({
+      phase: action ? "ready" : "idle",
+      branch: "main",
+      sha: action ? "2b0af3d" : null,
+      syncedAt: now(),
+      localNote: null,
+      plan: action
+        ? {
+            id: "mock",
+            command: "pnpm run dev",
+            cwd: ".",
+            port: 5173,
+            setup: ["pnpm install --frozen-lockfile"],
+          }
+        : null,
+      url: null,
+      error: action?.action === "start" ? "The demo does not run local commands." : null,
+      output: "",
+    }),
     item: (id, itemId) => delay({ item: item(id, itemId), cost: find(id, itemId).cost }),
+    screenshots: (id) =>
+      delay(
+        id === "p-storefront"
+          ? [
+              {
+                artifactId: "art-storefront",
+                sessionId: "s-checkout",
+                title: "Checkout and product search",
+                issueNumber: 142,
+                createdAt: now(),
+              },
+              {
+                artifactId: "art-contrast",
+                sessionId: "s-checkout",
+                title: "Review product contrast",
+                issueNumber: 142,
+                createdAt: new Date(Date.now() - 300000).toISOString(),
+              },
+            ]
+          : [],
+      ),
     scorecard: (id, days) =>
       delay(demoScorecard(id, days, isFactoryMode(project(id)?.autonomyMode ?? "assisted"))),
+    stepTimes: (id, range) =>
+      delay(demoStepTimes(id, range, isFactoryMode(project(id)?.autonomyMode ?? "assisted"))),
+    itemStepTimes: (id, itemId) => {
+      const w = find(id, itemId);
+      return delay(demoItemStepTimes(itemId, w.type, w.stage === "merged"));
+    },
     async setMode(projectId, req) {
       const p = project(projectId);
       if (!p) throw new Error(`No project ${projectId}`);
       const limits = FactoryLimits.parse(req.limits ?? p.factoryLimits);
       const mode = AutonomyMode.parse(req.mode);
+      if (req.tuning) {
+        const patch = FactoryTuningPatch.parse(req.tuning);
+        tunings.set(projectId, { ...tunings.get(projectId), ...patch });
+      }
       world.emitDomain({
         type: "project.updated",
         sessionId: null,
@@ -474,6 +537,18 @@ export function mockFactoryApi(world: MockWorld): FactoryApi {
       const s = status(id);
       if (s.drain) world.factory.set(id, { ...s, drain: null, loopState: "building" });
       return delay(loop(id));
+    },
+    async resetBudget(id) {
+      const s = status(id);
+      const lifted = s.loopState === "paused" && isBudgetPause(s.pausedReason);
+      const next: FactoryStatus = {
+        ...s,
+        spendToday: { usd: 0, tokens: 0 },
+        budgetResetAt: now(),
+        ...(lifted ? { loopState: "building" as const, pausedReason: null } : {}),
+      };
+      world.factory.set(id, next);
+      return delay(next);
     },
     tick: (id) => delay(status(id)),
     async runScout(projectId) {

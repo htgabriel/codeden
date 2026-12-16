@@ -1,7 +1,8 @@
-import type { Project, ProjectCheck, Session, Snapshot } from "@codeden/contracts";
+import type { Project, ProjectChecksResponse, Session, Snapshot } from "@codeden/contracts";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef } from "react";
 import { toast } from "sonner";
+import { i18n } from "@/lib/i18n";
 import { useTranscriptsStore } from "@/stores/transcripts";
 import { type CodeDenClient, useClient } from "./api";
 import { sessionLoader } from "./session-batch";
@@ -149,14 +150,14 @@ export function useProjectArchived(projectId: string | null | undefined): boolea
   );
 }
 
-const NO_CHECKS: ProjectCheck[] = [];
+const NO_CHECKS: ProjectChecksResponse = { checks: [], problems: [] };
 
 /**
  * The project's checks a new session would freeze (§9 Project checks), read from its
- * `.codeden/project.json`; empty while loading and when it has none. Read again when the
- * New session view opens, so an edit to the file shows up.
+ * `.codeden/project.json`, with what is wrong with the file; empty while loading and when it has
+ * none. Read again when the New session view opens, so an edit to the file shows up.
  */
-export function useProjectChecks(projectId: string): ProjectCheck[] {
+export function useProjectChecks(projectId: string): ProjectChecksResponse {
   const client = useClient();
   const { data } = useQuery({
     queryKey: ["project-checks", projectId] as const,
@@ -241,7 +242,8 @@ export function useEarlierTurns(sessionId: string): EarlierTurns {
       });
       useTranscriptsStore.getState().load(snap);
     },
-    onError: (error) => toast.error("Couldn't load earlier turns", { description: error.message }),
+    onError: (error) =>
+      toast.error(i18n.t("messages.earlierTurnsFailed"), { description: error.message }),
   });
   return {
     count,

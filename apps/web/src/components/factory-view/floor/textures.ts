@@ -1,4 +1,5 @@
 import { providerMark } from "@/components/common/provider-logos";
+import { i18n } from "@/lib/i18n";
 import { oklchToSrgb, type Rgb, srgbToHex } from "@/lib/oklch";
 import { BOOTH, WALKWAY, type WorkshopLayout } from "../scene/layout";
 import { canvasOf } from "./kit";
@@ -36,14 +37,40 @@ export function floorCanvas(layout: WorkshopLayout, p: FloorPalette): HTMLCanvas
   const pz = (z: number) => (z - z0) * s;
   ctx.fillStyle = hex(p.floor);
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  // Concrete: faint speckles and a few seams every four units.
+  // Bake soft pools of light and contact shadows into the floor once, even for long halls.
+  for (const zone of layout.zones) {
+    const x = px((zone.x0 + zone.x1) / 2);
+    const light = ctx.createRadialGradient(x, 0, 0, x, 0, s * 3.5);
+    light.addColorStop(0, p.dark ? "#a9dfff58" : "#ffffffbf");
+    light.addColorStop(1, "#c7e7ff00");
+    ctx.fillStyle = light;
+    ctx.fillRect(x - s * 3.5, 0, s * 7, s * 3.5);
+  }
+  for (const seats of Object.values(layout.seats))
+    for (const seat of seats) {
+      if (!seat.desk) continue;
+      const x = px(seat.desk.x),
+        z = pz(seat.desk.z);
+      const shade = ctx.createRadialGradient(x, z, 0, x, z, s * 0.74);
+      shade.addColorStop(0, "#08112395");
+      shade.addColorStop(1, "#08112300");
+      ctx.fillStyle = shade;
+      ctx.fillRect(x - s, z - s, 2 * s, 2 * s);
+    }
+  // Concrete: faint speckles and expansion joints.
   for (let i = 0; i < canvas.width * canvas.height * 0.0016; i++) {
     ctx.fillStyle = speckle(i * 3) > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)";
     ctx.fillRect(speckle(i) * canvas.width, speckle(i * 7 + 1) * canvas.height, 2, 2);
   }
   ctx.strokeStyle = p.dark ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.05)";
   ctx.lineWidth = 1;
-  for (let x = Math.ceil(x0 / 4) * 4; x < x1; x += 4) {
+  for (let y = s; y < canvas.height; y += s) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(canvas.width, y);
+    ctx.stroke();
+  }
+  for (let x = x0 + 1; x < x1; x++) {
     ctx.beginPath();
     ctx.moveTo(px(x), 0);
     ctx.lineTo(px(x), canvas.height);
@@ -76,6 +103,17 @@ export function floorCanvas(layout: WorkshopLayout, p: FloorPalette): HTMLCanvas
   for (const zone of zones) {
     const width = (zone.x1 - zone.x0 - 0.1) * s;
     const z = zone.id === "intake" ? (layout.bay.z0 + layout.pallet.z1) / 2 : z1 - WALKWAY / 2;
+    if (zone.id !== "intake" && zone.id !== "ship") {
+      ctx.beginPath();
+      const x = px(zone.x1 + 0.51),
+        y = pz(z);
+      ctx.moveTo(x - s * 0.12, y - s * 0.15);
+      ctx.lineTo(x + s * 0.06, y);
+      ctx.lineTo(x - s * 0.12, y + s * 0.15);
+      ctx.strokeStyle = p.paint;
+      ctx.lineWidth = s * 0.06;
+      ctx.stroke();
+    }
     let size = s * 0.42;
     ctx.font = `800 ${size}px ${FONT}`;
     const measured = ctx.measureText(zone.label).width;
@@ -195,9 +233,13 @@ export function boardCanvas(
   ctx.lineWidth = 6;
   ctx.strokeRect(3, 3, 570, 170);
   const cols: [string, string, string][] = [
-    [String(merged), "MERGED TODAY", hex(p.lamp.green)],
-    [String(working), "AGENTS WORKING", p.signInk],
-    [String(waiting), "WAITING ON YOU", waiting > 0 ? hex(p.lamp.amber) : p.signInk],
+    [String(merged), i18n.t("factoryView.canvas.mergedToday"), hex(p.lamp.green)],
+    [String(working), i18n.t("factoryView.canvas.agentsWorking"), p.signInk],
+    [
+      String(waiting),
+      i18n.t("factoryView.canvas.waitingOnYou"),
+      waiting > 0 ? hex(p.lamp.amber) : p.signInk,
+    ],
   ];
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -231,7 +273,7 @@ export function closedCanvas(p: FloorPalette): HTMLCanvasElement {
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.font = `800 46px ${FONT}`;
-  ctx.fillText("CLOSED", 120, 43);
+  ctx.fillText(i18n.t("factoryView.canvas.closed"), 120, 43);
   return canvas;
 }
 
@@ -279,7 +321,7 @@ export function dialCanvas(fraction: number, p: FloorPalette): HTMLCanvasElement
   ctx.textAlign = "center";
   ctx.fillText(`${Math.round(fraction * 100)}%`, c, c + 64);
   ctx.font = `600 18px ${FONT}`;
-  ctx.fillText("BUDGET", c, c + 90);
+  ctx.fillText(i18n.t("factoryView.canvas.budget"), c, c + 90);
   return canvas;
 }
 

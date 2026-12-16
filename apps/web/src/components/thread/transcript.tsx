@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "@/lib/i18n";
 import type { EarlierTurns } from "@/lib/queries";
 import type { TranscriptState } from "@/lib/transcript/reducer";
 import { buildTimeline, rowIndexOfItem, type TimelineRow } from "@/lib/transcript/timeline";
@@ -33,6 +34,7 @@ const LOAD_EARLIER_PX = 160;
  */
 export function Transcript({
   transcript,
+  waiting = false,
   threadId,
   sessionId,
   focusItemId,
@@ -42,6 +44,7 @@ export function Transcript({
   contentClassName,
 }: {
   transcript: TranscriptState;
+  waiting?: boolean;
   threadId: string;
   sessionId: string;
   focusItemId?: string;
@@ -51,7 +54,16 @@ export function Transcript({
   className?: string;
   contentClassName?: string;
 }) {
-  const rows = useMemo(() => buildTimeline(transcript, threadId), [transcript, threadId]);
+  const { t } = useTranslation();
+  // An agent awaiting input is paused. Keep its work inspectable without repeating the
+  // command above its approval or showing "Working" below it.
+  const rows = useMemo(() => {
+    const timeline = buildTimeline(transcript, threadId);
+    if (!waiting) return timeline;
+    return timeline
+      .filter((r) => r.type !== "working")
+      .map((r) => (r.type === "work" && r.live ? { ...r, live: false } : r));
+  }, [transcript, threadId, waiting]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
   const stick = useRef(true);
@@ -91,8 +103,8 @@ export function Transcript({
     if (focusItemId && rowIndexOfItem(rows, focusItemId) !== -1) return;
     stick.current = true;
     requestAnimationFrame(() => scrollToEnd());
-    const t = setTimeout(() => scrollToEnd(), 120);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => scrollToEnd(), 120);
+    return () => clearTimeout(timer);
   }, [threadId]);
 
   // Open at the search hit once its row exists: stop following the end, then centre it.
@@ -155,7 +167,7 @@ export function Transcript({
         {/* Safety net: long words wrap, and nothing that still overflows can scroll sideways. */}
         <div
           className={cn(
-            "mx-auto w-full max-w-[46rem] overflow-x-clip px-6 pt-6 pb-4 wrap-break-word",
+            "mx-auto w-full max-w-[46rem] overflow-x-clip px-3 sm:px-6 pt-6 pb-4 wrap-break-word",
             contentClassName,
           )}
         >
@@ -172,11 +184,13 @@ export function Transcript({
                 >
                   {earlier.loading ? <Loader2 className="animate-spin" /> : <ArrowUp />}
                   {earlier.loading
-                    ? "Loading earlier turns…"
-                    : `${earlier.count} earlier ${earlier.count === 1 ? "turn" : "turns"}`}
+                    ? t("orchestrator.transcript.loadingEarlier")
+                    : t("orchestrator.transcript.earlierTurns", { count: earlier.count })}
                 </Button>
               ) : (
-                <span className="pt-1 text-3xs text-muted-foreground">Start of the session</span>
+                <span className="pt-1 text-3xs text-muted-foreground">
+                  {t("orchestrator.transcript.sessionStart")}
+                </span>
               )}
             </div>
           )}
@@ -226,7 +240,7 @@ export function Transcript({
             scrollToEnd(true);
           }}
         >
-          <ArrowDown /> Latest
+          <ArrowDown /> {t("orchestrator.transcript.latest")}
         </Button>
       )}
     </div>

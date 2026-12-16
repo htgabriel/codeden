@@ -5,22 +5,28 @@ import {
   type FactoryFileFollowUpRequest,
   type FactoryItem,
   FactoryItemResponse,
+  FactoryItemStepTimes,
   type FactoryLesson,
   FactoryLessonResponse,
   FactoryLoop,
+  FactoryPreview,
   type FactoryRetryOptions,
   FactoryScorecard,
+  FactoryScreenshots,
   type FactorySetTypeRequest,
   type FactorySpecDecisionRequest,
   type FactorySpotCheckRequestInit,
   FactorySpotCheckResponse,
   FactoryStatus,
+  FactoryStepTimes,
   type KillSwitchMode,
   type KillSwitchRequestInit,
   KillSwitchResponse,
+  type PreviewAction,
   type ScorecardDays,
   type SetAutonomyModeRequestInit,
   SetAutonomyModeResponse,
+  type StepTimeRange,
   VisionResponse,
 } from "@codeden/contracts";
 import type { Fetcher } from "./http";
@@ -32,13 +38,20 @@ import type { Fetcher } from "./http";
  */
 export interface FactoryApi {
   status(projectId: string): Promise<FactoryStatus>;
+  preview(projectId: string, action?: PreviewAction): Promise<FactoryPreview>;
   /** One work item with what it cost so far. */
   item(projectId: string, itemId: string): Promise<FactoryItemResponse>;
+  /** Recent browser captures for the factory floor. */
+  screenshots(projectId: string): Promise<FactoryScreenshots>;
   /**
    * The scorecard: first-pass merges, revise rounds, reverts, cost and time to merge by builder
    * and reviewer (provider and model) over the work that finished in the last `days`.
    */
   scorecard(projectId: string, days: ScorecardDays): Promise<FactoryScorecard>;
+  /** Time per step of each pipeline (elapsed and agent time) over the last 7 or 30 days or all time. */
+  stepTimes(projectId: string, range: StepTimeRange): Promise<FactoryStepTimes>;
+  /** Where one item's time went, step by step, all time. */
+  itemStepTimes(projectId: string, itemId: string): Promise<FactoryItemStepTimes>;
   /**
    * Switch mode (and save limits). Factory modes need a GitHub project (409
    * `not_a_github_project`), a vision file (409 `vision_required`) and limits with a daily
@@ -60,6 +73,12 @@ export interface FactoryApi {
   ): Promise<KillSwitchResponse>;
   /** Clear a pause and the failure count, and cancel a drain. */
   resume(projectId: string): Promise<FactoryLoop>;
+  /**
+   * **Reset budget**: today's spend so far stops counting toward today's daily budget (Usage and
+   * the digest still report the whole day); a loop paused for the budget runs again. Returns the
+   * fresh status (`budgetResetAt` says since when `spendToday` counts).
+   */
+  resetBudget(projectId: string): Promise<FactoryStatus>;
   /** Run one loop step now ("Check now"); returns the fresh status. */
   tick(projectId: string): Promise<FactoryStatus>;
   /**
@@ -134,11 +153,20 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
   const p = (id: string) => `/projects/${enc(id)}`;
   const item = (v: unknown) => FactoryItemResponse.parse(v).item;
   return {
+    preview: (id, action) =>
+      action
+        ? post(`${p(id)}/factory/preview`, action, (v) => FactoryPreview.parse(v))
+        : get(`${p(id)}/factory/preview`, (v) => FactoryPreview.parse(v)),
     status: (id) => get(`${p(id)}/factory`, (v) => FactoryStatus.parse(v)),
     item: (id, itemId) =>
       get(`${p(id)}/factory/items/${enc(itemId)}`, (v) => FactoryItemResponse.parse(v)),
+    screenshots: (id) => get(`${p(id)}/factory/screenshots`, (v) => FactoryScreenshots.parse(v)),
     scorecard: (id, days) =>
       get(`${p(id)}/factory/scorecard?days=${days}`, (v) => FactoryScorecard.parse(v)),
+    stepTimes: (id, range) =>
+      get(`${p(id)}/factory/step-times?range=${range}`, (v) => FactoryStepTimes.parse(v)),
+    itemStepTimes: (id, itemId) =>
+      get(`${p(id)}/factory/items/${enc(itemId)}/step-times`, (v) => FactoryItemStepTimes.parse(v)),
     setMode: (id, req) =>
       call("PUT", `${p(id)}/autonomy`, req, (v) => SetAutonomyModeResponse.parse(v)),
     vision: (id) => get(`${p(id)}/vision`, (v) => VisionResponse.parse(v)),
@@ -151,6 +179,7 @@ export function httpFactoryApi(http: Fetcher): FactoryApi {
         (v) => KillSwitchResponse.parse(v),
       ),
     resume: (id) => post(`${p(id)}/factory/resume`, {}, (v) => FactoryLoop.parse(v)),
+    resetBudget: (id) => post(`${p(id)}/factory/reset-budget`, {}, (v) => FactoryStatus.parse(v)),
     tick: (id) => post(`${p(id)}/factory/tick`, {}, (v) => FactoryStatus.parse(v)),
     runScout: (id) => post(`${p(id)}/factory/scout`, {}, (v) => FactoryStatus.parse(v)),
     digest: (id) => post(`${p(id)}/factory/digest`, {}, (v) => FactoryDigest.parse(v)),

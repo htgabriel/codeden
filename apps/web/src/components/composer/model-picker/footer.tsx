@@ -1,6 +1,34 @@
+import { useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Check, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
+import { useCliUpdates } from "@/lib/cli-updates";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+
+/** A provider can still work while its old CLI leaves new models out of the picker. */
+export function PickerCliUpdate({ provider, close }: { provider: string; close: () => void }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { query, enabled } = useCliUpdates();
+  const tool = query.data?.tools.find((t) => t.id === provider);
+  if (!enabled || !tool?.updateAvailable) return null;
+  return (
+    <div className="border-t border-border px-1 py-1">
+      <PickerFooterAction
+        note={t("extra.cli.available", { label: tool.label, latest: tool.latest ?? "" })}
+        action={t("extra.cli.review")}
+        onClick={() => {
+          close();
+          void navigate({
+            to: "/settings/$section",
+            params: { section: "providers" },
+            hash: "cli-updates",
+          });
+        }}
+      />
+    </div>
+  );
+}
 
 /** A full-width choice in the picker footer, such as "Auto". */
 export function PickerFooterChoice({

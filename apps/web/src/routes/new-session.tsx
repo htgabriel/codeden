@@ -1,16 +1,22 @@
 import type { AutonomyLevel } from "@codeden/contracts";
-import { FolderX, MessageSquareDashed } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { Bug, FolderX, GitPullRequest, ListChecks } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { EmptyState } from "@/components/common/bits";
 import { Composer } from "@/components/composer/composer";
 import { DraftOptions } from "@/components/composer/draft-options";
+import { useEnabledProviders } from "@/components/composer/model-picker/use-model-settings";
 import { useProjectProviders } from "@/components/composer/model-picker/use-project-models";
+import { ProjectConfigProblems } from "@/components/composer/project-config-problems";
 import { ConflictCard } from "@/components/project/conflict-card";
 import { NewSessionHeader } from "@/components/project/new-session-header";
 import { useStartDraft } from "@/components/project/use-start-draft";
+import { Logo } from "@/components/shell/logo";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useTranslation } from "@/lib/i18n";
 import { resolveDraftChoice } from "@/lib/new-session";
 import { useProject, useProjectChecks, useSnapshot, useSnapshotData } from "@/lib/queries";
-import { newSessionDraftKey, useComposerStore } from "@/stores/composer";
+import { getDraft, newSessionDraftKey, useComposerStore } from "@/stores/composer";
 import { getNewSessionDraft, useNewSessionStore } from "@/stores/new-session";
 
 /**
@@ -19,9 +25,11 @@ import { getNewSessionDraft, useNewSessionStore } from "@/stores/new-session";
  * the session; the draft (text, options, work key) is kept in the browser until then.
  */
 export function NewSessionPage({ projectId }: { projectId: string }) {
+  const { t } = useTranslation();
   const loaded = useSnapshot().data !== undefined;
   const project = useProject(projectId);
-  const runnerProviders = useSnapshotData((s) => s.runner.providers, []);
+  // Providers turned off in Settings → Providers are never the default.
+  const runnerProviders = useEnabledProviders(useSnapshotData((s) => s.runner.providers, []));
   // The project's own model lists, so its default and its config's models resolve (#643).
   const { providers } = useProjectProviders(projectId, runnerProviders);
   const defaultAutonomy = useSnapshotData<AutonomyLevel>(
@@ -42,18 +50,29 @@ export function NewSessionPage({ projectId }: { projectId: string }) {
       }),
     [draft.choice, providers, project, agent, defaultAutonomy],
   );
-  const start = useStartDraft(projectId, resolved, draft.workKey);
-  const checks = useProjectChecks(projectId);
+  const policy = useSnapshotData((s) => s.settings.worktrees, null);
+  const canSubscribe =
+    policy?.boxDeviceLogin &&
+    resolved.provider?.capabilities.boxLogin === "device" &&
+    (policy.remoteOnly === "off" ? project?.execution.backend : policy.remoteOnly) ===
+      "upstash-box";
+  const [subscription, setSubscription] = useState(false);
+  const start = useStartDraft(projectId, resolved, draft.workKey, !!canSubscribe && subscription);
+  const { checks, problems } = useProjectChecks(projectId);
 
   // Open ready to type, like a session.
   useEffect(() => useComposerStore.getState().focus(), []);
 
   // Nothing until the snapshot has loaded, so a cold start never flashes "not found".
-  if (!loaded) return null;
+  if (!loaded) return <Skeleton className="mx-auto my-auto h-40 w-4/5 max-w-xl rounded-2xl" />;
   if (!project) {
     return (
-      <EmptyState icon={<FolderX />} title="Project not found" className="flex-1">
-        It may have been archived.
+      <EmptyState
+        icon={<FolderX />}
+        title={t("pages.newSession.projectNotFound")}
+        className="flex-1"
+      >
+        {t("pages.newSession.maybeArchived")}
       </EmptyState>
     );
   }
@@ -65,44 +84,110 @@ export function NewSessionPage({ projectId }: { projectId: string }) {
         workKey={draft.workKey}
         onWorkKey={(key) => setWorkKey(projectId, key)}
       />
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <EmptyState icon={<MessageSquareDashed />} title="New session" className="flex-1">
-          {resolved.workspace === "repo_root"
-            ? "Describe the task. The agent works in the project folder itself: it isn't a git repository, so there is no worktree."
-            : "Describe the task. The agent works in its own worktree and branch."}{" "}
-          Nothing is created until you send.
-        </EmptyState>
-      </div>
-      {start.conflict && (
-        <div className="mx-auto w-full max-w-[46rem] px-3 pb-2 sm:px-6">
-          <ConflictCard
-            conflict={start.conflict}
-            decideWith={start.decide}
-            onResolved={start.onConflictResolved}
-            startBlocked={start.startBlocked}
-            replace
+      <div className="workspace-enter flex min-h-0 flex-1 flex-col overflow-y-auto scroll-thin bg-[radial-gradient(ellipse_50%_55%_at_50%_0%,var(--glow),transparent)]">
+        <div className="my-auto flex shrink-0 flex-col pb-5">
+          <div className="mx-auto flex max-w-xl flex-col items-center gap-2 px-4 py-6 text-center sm:py-8">
+            <Logo className="mb-2 size-12" />
+            <h2 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
+              {t("extra.newSession.heading")}
+            </h2>
+            <p className="text-sm text-muted-foreground wrap-anywhere">
+              {project.name} ·{" "}
+              {resolved.workspace === "repo_root"
+                ? t("extra.newSession.repoRoot")
+                : t("extra.newSession.worktree")}
+            </p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              {[
+                {
+                  icon: ListChecks,
+                  label: t("extra.newSession.planLabel"),
+                  text: t("extra.newSession.planText"),
+                },
+                {
+                  icon: Bug,
+                  label: t("extra.newSession.fixLabel"),
+                  text: t("extra.newSession.fixText"),
+                },
+                {
+                  icon: GitPullRequest,
+                  label: t("extra.newSession.reviewLabel"),
+                  text: t("extra.newSession.reviewText"),
+                },
+              ].map(({ icon: Icon, label, text }) => (
+                <Button
+                  type="button"
+                  key={label}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const key = newSessionDraftKey(projectId);
+                    const store = useComposerStore.getState();
+                    const current = getDraft(store, key).text;
+                    store.setText(key, current ? `${current}\n${text}` : text);
+                    store.focus();
+                  }}
+                >
+                  <Icon />
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </div>
+          {start.conflict && (
+            <div className="mx-auto w-full max-w-[46rem] px-3 pb-2 sm:px-6">
+              <ConflictCard
+                conflict={start.conflict}
+                decideWith={start.decide}
+                onResolved={start.onConflictResolved}
+                startBlocked={start.startBlocked}
+                replace
+              />
+            </div>
+          )}
+          {problems.length > 0 && (
+            <div className="mx-auto w-full max-w-[46rem] px-3 pb-2 sm:px-6">
+              <ProjectConfigProblems problems={problems} />
+            </div>
+          )}
+          {canSubscribe && (
+            <label className="mx-auto flex w-full max-w-[46rem] items-start gap-2 px-3 pb-2 text-xs sm:px-6">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={subscription}
+                onChange={(e) => setSubscription(e.target.checked)}
+              />
+              <span>
+                <strong>{t("extra.newSession.subscription")}</strong>
+                <span className="block text-muted-foreground">
+                  {subscription ? t("extra.newSession.subOn") : t("extra.newSession.subOff")}{" "}
+                  {t("extra.newSession.boxCharges")}
+                </span>
+              </span>
+            </label>
+          )}
+          <Composer
+            draftKey={newSessionDraftKey(projectId)}
+            source={{ kind: "project", projectId, provider: resolved.provider?.id ?? null }}
+            placeholder={t("pages.newSession.placeholder")}
+            options={
+              <DraftOptions
+                // The runner's lists: the picker swaps in the project's own itself.
+                providers={runnerProviders}
+                choice={draft.choice}
+                resolved={resolved}
+                checks={checks}
+                projectId={projectId}
+                projectPath={project.path}
+                onChange={(choice) => setChoice(projectId, choice)}
+              />
+            }
+            sending={start.sending}
+            onSend={(input) => start.send(input)}
           />
         </div>
-      )}
-      <Composer
-        draftKey={newSessionDraftKey(projectId)}
-        source={{ kind: "project", projectId, provider: resolved.provider?.id ?? null }}
-        placeholder="Describe the task — @ to mention files, / for commands and skills"
-        options={
-          <DraftOptions
-            // The runner's lists: the picker swaps in the project's own itself.
-            providers={runnerProviders}
-            choice={draft.choice}
-            resolved={resolved}
-            checks={checks}
-            projectId={projectId}
-            projectPath={project.path}
-            onChange={(choice) => setChoice(projectId, choice)}
-          />
-        }
-        sending={start.sending}
-        onSend={(input) => start.send(input)}
-      />
+      </div>
     </div>
   );
 }

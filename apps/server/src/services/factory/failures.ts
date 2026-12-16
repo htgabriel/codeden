@@ -3,11 +3,12 @@ import { errorMessage } from "../errors";
 import { failedChecks, notAuthorFixable } from "./checks";
 import { type FactoryContext, factoryNotice } from "./context";
 import { stopBeforeAgentTurn } from "./item-budget";
-import { failItem, markStuck } from "./outcomes";
+import { failItem } from "./outcomes";
 import { prGone } from "./pr-gone";
 import { fixPrompt, tooLargePrompt } from "./prompts";
 import { MERGE_QUEUED } from "./queue";
 import { repairSlot, trackedHead } from "./rebase";
+import { ciRepairIntent, clearCiRepairIntent } from "./repair-dispatch";
 import { reviseRoundsAllowed } from "./rereview";
 import { revertBlocked } from "./revert-blocked";
 import { raiseStuck } from "./stuck";
@@ -15,8 +16,7 @@ import { raiseStuck } from "./stuck";
 /**
  * Failed merge checks (§10.1, Review and revise): a revise round when one is allowed, the
  * PM's call when the work is too large, otherwise the item fails. CI that never started is no
- * code problem: it is stuck when CI can never run on the repository, and an infrastructure
- * failure (recovered by itself) otherwise.
+ * code problem: a confirmed workflow that failed to start gets bounded infrastructure retries.
  */
 
 /** Fail the review check with `reason`, then handle it like any failed check. */
@@ -61,10 +61,12 @@ export async function handleFailure(
   // A revise round can't make work smaller without cutting scope: the PM splits or allows it.
   if (failed.some((c) => c.name === "size")) return tooLarge(ctx, project, loop, item);
   const builder = item.builderSessionId ? ctx.repo.find(item.builderSessionId)?.session : undefined;
+  // A review asking for changes revises within the review rounds, other checks the fix rounds.
+  const reviewFailed = failed.some((c) => c.name === "review");
   const fixable =
     failed.some((c) => !notAuthorFixable(c)) &&
     // An automatic re-review of a stopped PR brings one more round (`rereview.ts`).
-    item.attempts < reviseRoundsAllowed(item, loop.tuning.maxFixAttempts) &&
+    item.attempts < reviseRoundsAllowed(item, loop.tuning, reviewFailed) &&
     builder !== undefined &&
     builder.status !== "stopped" &&
     item.review?.verdict !== "reject";
@@ -88,6 +90,7 @@ export async function handleFailure(
       return loop;
     }
     const at = ctx.now().toISOString();
+    const dispatch = ciRepairIntent(ctx, item, builder, conflictsWith);
     ctx.store.updateItem(item.id, (i) => {
       const { ready: _ready, [MERGE_QUEUED]: _queued, ...nudges } = i.nudges;
       return {
@@ -99,11 +102,13 @@ export async function handleFailure(
         nudges: {
           ...nudges,
           [`fix_${i.attempts + 1}`]: at,
+          ...dispatch,
           ...(i.reviewerSessionId ? { rereview_pending: at } : {}),
         },
       };
     });
     await ctx.sessions.message(builder.id, fixPrompt(item, failed, conflictsWith));
+    clearCiRepairIntent(ctx, item.id);
     return loop;
   }
   if (failed.length > 0 && failed.every(notAuthorFixable)) return ciNeverStarted(ctx, loop, item);
@@ -147,27 +152,13 @@ export async function handleFailure(
   return next;
 }
 
-/**
- * CI never started on the PR's head. With GitHub Actions off (or no active workflow) it never
- * will: the item is stuck and goes to the user. Otherwise it was a hiccup on GitHub's side: an
- * infrastructure failure the loop recovers by itself, starting CI again.
- */
+/** Verified workflow with no result. The recovery budget limits retries. */
 async function ciNeverStarted(
   ctx: FactoryContext,
   loop: FactoryLoop,
   item: FactoryItem,
 ): Promise<FactoryLoop> {
   const detail = item.checks.find((c) => c.name === "ci")?.detail ?? "CI never started";
-  const actions = await ctx.github.actionsAvailable(item.projectId).catch(() => null);
-  if (actions === false) {
-    return markStuck(
-      ctx,
-      loop,
-      item,
-      `CI can never run on this repository: GitHub Actions are turned off, or no workflow is active (${detail})`,
-      'Turn GitHub Actions (or the workflow) on and retry the item, or turn off "Require CI" in the factory settings.',
-    );
-  }
   return failItem(ctx, loop, item, `ci: ${detail}`, { kind: "infrastructure" });
 }
 

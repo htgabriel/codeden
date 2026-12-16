@@ -4,13 +4,16 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { AppErrorBoundary } from "@/components/common/app-error-boundary";
+import { preloadMarkdown } from "@/components/thread/markdown";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ApiRequestError, ClientProvider, createClient } from "@/lib/api";
 import { installClipboardFallback } from "@/lib/clipboard";
 import { notifyCopyFailed } from "@/lib/copy";
+import { applyLanguage, browserLanguages, resolveLanguage } from "@/lib/i18n";
 import { platform } from "@/lib/platform";
 import { startRealtime } from "@/lib/realtime";
 import { router } from "@/router";
+import { useLanguageStore } from "@/stores/language";
 import { applyTheme, useThemeStore } from "@/stores/theme";
 import "./index.css";
 
@@ -30,6 +33,11 @@ const client = createClient();
 
 applyTheme(useThemeStore.getState().preference);
 useThemeStore.subscribe((s) => applyTheme(s.preference));
+const syncLanguage = () =>
+  void applyLanguage(resolveLanguage(useLanguageStore.getState().preference, browserLanguages()));
+syncLanguage();
+useLanguageStore.subscribe(syncLanguage);
+window.addEventListener("languagechange", syncLanguage);
 startRealtime(client, queryClient);
 // Phones on the LAN use plain http, where browsers hide the Clipboard API; code block copy
 // buttons in rendered markdown call it directly.
@@ -50,3 +58,7 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     </AppErrorBoundary>
   </StrictMode>,
 );
+
+// The markdown renderer (Streamdown, its parsers and Shiki) stays out of the entry: fetch it
+// as soon as the first render is under way, so transcripts rarely wait for it.
+setTimeout(() => void preloadMarkdown(), 0);

@@ -1,8 +1,8 @@
 import type { FactoryLimits } from "@codeden/contracts";
 import { useId } from "react";
-import { Field } from "@/components/automations/form-bits";
 import { NumberField } from "@/components/common/number-field";
-import { Switch } from "@/components/ui/switch";
+import { useTranslation } from "@/lib/i18n";
+import { FactoryGroup, FactoryRow, SwitchRow } from "./settings-rows";
 
 type Budget = FactoryLimits["dailyBudget"];
 
@@ -13,101 +13,119 @@ function setBudget(budget: Budget, patch: Partial<Budget>): Budget {
   return next;
 }
 
-/** One budget as a pair of fields: USD and tokens, either or both. */
-function BudgetPair({
-  label,
-  budget,
-  onChange,
-  usdHelp,
-  tokensHelp,
-  usdPlaceholder,
-  tokensPlaceholder,
-}: {
-  label: string;
-  budget: Budget;
-  onChange: (b: Budget) => void;
-  usdHelp: string;
-  tokensHelp: string;
-  usdPlaceholder: string;
-  tokensPlaceholder: string;
-}) {
-  const id = useId();
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <Field label={`${label} (USD)`} htmlFor={`${id}-usd`} help={usdHelp}>
-        <NumberField
-          id={`${id}-usd`}
-          decimal
-          optional
-          min={0}
-          value={budget.usd}
-          placeholder={usdPlaceholder}
-          onChange={(usd) => onChange(setBudget(budget, { usd: usd || undefined }))}
-          className="text-[13px]"
-        />
-      </Field>
-      <Field label={`${label} (tokens)`} htmlFor={`${id}-tok`} help={tokensHelp}>
-        <NumberField
-          id={`${id}-tok`}
-          optional
-          min={0}
-          value={budget.tokens}
-          placeholder={tokensPlaceholder}
-          onChange={(tokens) => onChange(setBudget(budget, { tokens: tokens || undefined }))}
-          className="text-[13px]"
-        />
-      </Field>
-    </div>
-  );
-}
-
-/**
- * The factory's spend limits (§10.1): the daily budget (required in factory modes), what counts
- * against it, and the optional per-item cap.
- */
-export function BudgetFields({
+/** The daily budget in USD, which factory modes require (§10.1). */
+export function DailyBudgetRow({
   limits,
   onChange,
 }: {
   limits: FactoryLimits;
   onChange: (l: FactoryLimits) => void;
 }) {
+  const { t } = useTranslation();
+  const id = useId();
   return (
-    <>
-      <BudgetPair
-        label="Daily budget"
-        budget={limits.dailyBudget}
-        onChange={(dailyBudget) => onChange({ ...limits, dailyBudget })}
-        usdHelp="The loop pauses until tomorrow when today's spend reaches it."
-        tokensHelp="Optional, alongside USD."
-        usdPlaceholder="e.g. 10"
-        tokensPlaceholder="e.g. 5000000"
+    <FactoryRow
+      label={t("tuning.budget.dailyUsd")}
+      htmlFor={id}
+      help={t("tuning.budget.dailyUsdHelp")}
+    >
+      <NumberField
+        id={id}
+        decimal
+        optional
+        min={0}
+        value={limits.dailyBudget.usd}
+        placeholder={t("factory.budget.usdPlaceholder")}
+        onChange={(usd) =>
+          onChange({
+            ...limits,
+            dailyBudget: setBudget(limits.dailyBudget, { usd: usd || undefined }),
+          })
+        }
+        className="h-8 text-[13px]"
       />
-      <div className="flex items-start gap-2.5 text-xs">
-        <Switch
-          checked={limits.budgetScope === "project"}
-          aria-label="Count all project spend against the budget"
-          onCheckedChange={(all) =>
-            onChange({ ...limits, budgetScope: all ? "project" : "factory" })
+    </FactoryRow>
+  );
+}
+
+/**
+ * The rest of the spend limits (§10.1): a token budget beside the USD one, what counts against
+ * the budget, and the optional per-item cap.
+ */
+export function SpendingGroup({
+  limits,
+  onChange,
+}: {
+  limits: FactoryLimits;
+  onChange: (l: FactoryLimits) => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const item = limits.itemBudget;
+  return (
+    <FactoryGroup title={t("tuning.budget.spending")}>
+      <FactoryRow
+        label={t("tuning.budget.dailyTokens")}
+        htmlFor={`${id}-tok`}
+        help={t("tuning.budget.dailyTokensHelp")}
+      >
+        <NumberField
+          id={`${id}-tok`}
+          optional
+          min={0}
+          value={limits.dailyBudget.tokens}
+          placeholder={t("tuning.budget.noTokenLimit")}
+          onChange={(tokens) =>
+            onChange({
+              ...limits,
+              dailyBudget: setBudget(limits.dailyBudget, { tokens: tokens || undefined }),
+            })
           }
-          className="mt-0.5"
+          className="h-8 text-[13px]"
         />
-        <span>
-          Count all spend in this project
-          <span className="block text-3xs text-muted-foreground">
-            Off: only the factory's own sessions (builders, reviewers, the scout, reverts) count.
-          </span>
-        </span>
-      </div>
-      <BudgetPair
-        label="Per-item cap"
-        budget={limits.itemBudget}
-        onChange={(itemBudget) => onChange({ ...limits, itemBudget })}
-        usdHelp="Optional. An item that spends this much stops and waits for you; a retry gives it the same again. Empty: no cap."
-        tokensHelp="Optional, alongside USD."
-        usdPlaceholder="No cap"
-        tokensPlaceholder="No cap"
+      </FactoryRow>
+      <SwitchRow
+        label={t("tuning.budget.scope")}
+        help={t("tuning.budget.scopeHelp")}
+        checked={limits.budgetScope === "project"}
+        onChange={(all) => onChange({ ...limits, budgetScope: all ? "project" : "factory" })}
       />
-    </>
+      <FactoryRow
+        label={t("tuning.budget.itemUsd")}
+        htmlFor={`${id}-item-usd`}
+        help={t("tuning.budget.itemUsdHelp")}
+        hint={t("tuning.budget.itemUsdHint")}
+      >
+        <NumberField
+          id={`${id}-item-usd`}
+          decimal
+          optional
+          min={0}
+          value={item.usd}
+          placeholder={t("factory.budget.noCap")}
+          onChange={(usd) =>
+            onChange({ ...limits, itemBudget: setBudget(item, { usd: usd || undefined }) })
+          }
+          className="h-8 text-[13px]"
+        />
+      </FactoryRow>
+      <FactoryRow
+        label={t("tuning.budget.itemTokens")}
+        htmlFor={`${id}-item-tok`}
+        help={t("tuning.budget.itemTokensHelp")}
+      >
+        <NumberField
+          id={`${id}-item-tok`}
+          optional
+          min={0}
+          value={item.tokens}
+          placeholder={t("factory.budget.noCap")}
+          onChange={(tokens) =>
+            onChange({ ...limits, itemBudget: setBudget(item, { tokens: tokens || undefined }) })
+          }
+          className="h-8 text-[13px]"
+        />
+      </FactoryRow>
+    </FactoryGroup>
   );
 }
