@@ -8,3 +8,5 @@ Reuse the GitHub sync event and existing server-side formal review publisher. No
 4. Verify with a synthetic GitHub transport before any live enablement. Cover matching, skip cases, dedupe, stale heads, malformed results and evidence gaps. Initial sync remains silent; old pending requests are not replayed.
 
 The pilot takes an explicit FutJá PR number via CODEDEN_REQUESTED_REVIEW_PR and is off when unset. It reuses the existing repository allowlist, reviewer account and configured Claude model. It neither installs CodeDen nor changes the GitHub rules.
+
+Rollout: CODEDEN_REQUESTED_REVIEW_REPOS is an explicit comma-separated repository allowlist. It intersects the existing formal-review permission list. Existing assignments are not replayed, and opening or updating a PR alone does not count as a new request. Review does not merge or deploy.

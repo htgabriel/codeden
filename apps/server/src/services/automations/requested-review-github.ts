@@ -13,19 +13,27 @@ export function githubRequestedReview(
   factory: FactoryStore,
   oneShot: OneShotPort,
   pilot: string | undefined,
+  rollout: string | undefined = undefined,
 ): RequestedReview | undefined {
-  // Explicit single-PR opt-in while the external path is being piloted.
-  if (!pilot || !/^[1-9][0-9]*$/.test(pilot)) return undefined;
+  const enabledRepos = new Set(
+    (rollout ?? "")
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => /^[a-z0-9-]+\/[a-z0-9_.-]+$/.test(entry)),
+  );
+  const enabledPilot = pilot !== undefined && /^[1-9][0-9]*$/.test(pilot);
+  if (!enabledPilot && enabledRepos.size === 0) return undefined;
   const repoOf = (pr: RequestedPr) => github.githubRepo(pr.projectId);
   const params = (pr: RequestedPr) => ({ ...repoOf(pr), pull_number: pr.number });
   return new RequestedReview({
     login: () => process.env.CODEDEN_FORMAL_REVIEW_LOGIN,
     allowed: (projectId, number) => {
-      if (String(number) !== pilot) return false;
       const repo = github.githubRepo(projectId);
+      const key = `${repo.owner}/${repo.repo}`.toLowerCase();
       return (
-        `${repo.owner}/${repo.repo}`.toLowerCase() === "htgabriel/futja" &&
-        formalReviewRepository(repo)
+        formalReviewRepository(repo) &&
+        (enabledRepos.has(key) ||
+          (enabledPilot && key === "htgabriel/futja" && String(number) === pilot))
       );
     },
     owned: (pr) => factory.items(pr.projectId).some((item) => item.pr?.number === pr.number),

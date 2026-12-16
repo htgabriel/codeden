@@ -402,6 +402,7 @@ export function createServices(opts: ServicesOptions): AppServices {
       new FactoryStore(opts.db, opts.store),
       runnerOneShot(opts.runner),
       process.env.CODEDEN_REQUESTED_REVIEW_PR,
+      process.env.CODEDEN_REQUESTED_REVIEW_REPOS,
     ),
     home: opts.paths.home,
     ...opts.automations,
