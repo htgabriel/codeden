@@ -5,6 +5,7 @@ import { BoxLoginControls } from "@/components/box-login-controls";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useClient } from "@/lib/api";
+import { useTranslation } from "@/lib/i18n";
 import { useSnapshotData } from "@/lib/queries";
 import { SettingsSection, useSettings } from "./settings-ui";
 
@@ -15,6 +16,7 @@ export function PrivateBoxes({
   accounts: BoxAccount[];
   refresh: () => void;
 }) {
+  const { t } = useTranslation();
   const {
     settings: { worktrees: p },
     update,
@@ -30,30 +32,26 @@ export function PrivateBoxes({
       await client.boxAccount({ action: "disconnect", recordId, sessionId: null });
       setConfirm("");
       refresh();
-      toast.success("Box removed.");
+      toast.success(t("storage.boxes.removed"));
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not remove Box.");
+      toast.error(error instanceof Error ? error.message : t("storage.boxes.removeFailed"));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <SettingsSection
-      title="Private Boxes"
-      description="New tasks get a dedicated Box by default. Enable reuse only for trusted repositories. Each task gets a fresh checkout, but other files, tools and sign-ins on that disk can survive."
-    >
+    <SettingsSection title={t("storage.boxes.title")} description={t("storage.boxes.description")}>
       <div className="space-y-3 p-4 text-xs">
-        <p className="text-muted-foreground">
-          Archive a clean personal task or return it from the workspace list. With cleanup on,
-          archived trusted builds return automatically to a separate factory pool that requires
-          server credentials. Paused disks may cost money. Turning reuse off keeps existing Boxes.
-        </p>
-        {!projects.length && <p>Add a GitHub project to choose where to reuse Boxes.</p>}
+        <p className="text-muted-foreground">{t("storage.boxes.intro")}</p>
+        {!projects.length && <p>{t("storage.boxes.addProject")}</p>}
         {projects.map((project) => (
           <div className="flex flex-wrap items-center gap-3" key={project.id}>
             <strong className="mr-auto">{project.name}</strong>
             {(["personalBoxProjects", "factoryBoxProjects"] as const).map((key) => {
-              const label = key === "personalBoxProjects" ? "Personal" : "Trusted builds";
+              const label =
+                key === "personalBoxProjects"
+                  ? t("storage.boxes.personal")
+                  : t("storage.boxes.trusted");
               return (
                 <div className="flex items-center gap-2" key={key}>
                   {label}
@@ -90,7 +88,8 @@ export function PrivateBoxes({
                 {a.identity === "subscription" && (
                   <span>
                     {a.status}
-                    {a.checkedAt && ` · checked ${new Date(a.checkedAt).toLocaleString()}`}
+                    {a.checkedAt &&
+                      t("storage.boxes.checked", { at: new Date(a.checkedAt).toLocaleString() })}
                   </span>
                 )}
               </div>
@@ -98,17 +97,8 @@ export function PrivateBoxes({
                 codeden-{a.recordId}
                 {s && ` · ${s.title}`}
               </p>
-              {a.state === "held" && (
-                <p>
-                  Inspect this Box in Upstash before deleting it. CodeDen could not verify a safe
-                  handoff.
-                </p>
-              )}
-              {a.state === "outdated" && (
-                <p>
-                  This Box runs an earlier version. Delete it to free capacity for a new runner.
-                </p>
-              )}
+              {a.state === "held" && <p>{t("storage.boxes.held")}</p>}
+              {a.state === "outdated" && <p>{t("storage.boxes.outdated")}</p>}
               {a.state === "leased" && a.identity === "subscription" && a.sessionId && (
                 <BoxLoginControls
                   key={a.sessionId}
@@ -123,17 +113,14 @@ export function PrivateBoxes({
                 a.purpose !== "dedicated" &&
                 (confirm === a.recordId ? (
                   <div className="space-y-2">
-                    <p>
-                      Permanently delete the whole Box, including remaining files and its sign-in?
-                      Server backups stay available.
-                    </p>
+                    <p>{t("storage.boxes.confirm")}</p>
                     <Button
                       size="sm"
                       disabled={busy}
                       variant="destructive"
                       onClick={() => void discard(a.recordId)}
                     >
-                      Delete permanently
+                      {t("storage.boxes.delete")}
                     </Button>
                     <Button
                       size="sm"
@@ -141,12 +128,12 @@ export function PrivateBoxes({
                       disabled={busy}
                       onClick={() => setConfirm("")}
                     >
-                      Cancel
+                      {t("common.cancel")}
                     </Button>
                   </div>
                 ) : (
                   <Button size="sm" variant="outline" onClick={() => setConfirm(a.recordId)}>
-                    Delete Box…
+                    {t("storage.boxes.deleteBox")}
                   </Button>
                 ))}
             </div>

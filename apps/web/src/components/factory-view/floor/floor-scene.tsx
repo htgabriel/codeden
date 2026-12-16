@@ -308,8 +308,8 @@ export function FloorScene({
             <Button
               size="sm"
               variant="ghost"
-              title="Crew roster"
-              aria-label="Crew roster"
+              title={t("factoryView.floor.roster")}
+              aria-label={t("factoryView.floor.roster")}
               aria-expanded={rosterOpen}
               onClick={() => setRosterOpen(!rosterOpen)}
               data-testid="factory-view-floor-roster-open"
@@ -330,14 +330,14 @@ export function FloorScene({
             <Button
               size="sm"
               variant="ghost"
-              title="PM chat"
-              aria-label="PM chat"
+              title={t("factoryView.pmChat.title")}
+              aria-label={t("factoryView.pmChat.title")}
               aria-expanded={chat.open}
               onClick={() => (chat.open ? chat.setOpen(false) : focusChat())}
               data-testid="factory-view-chat-show"
             >
               <MessageSquare />
-              <span className="hidden sm:inline">PM chat</span>
+              <span className="hidden sm:inline">{t("factoryView.pmChat.title")}</span>
             </Button>
             <span className="mx-1 h-4 w-px bg-border" aria-hidden />
             <FloorSound
@@ -350,7 +350,7 @@ export function FloorScene({
             <Button
               size="sm"
               variant="ghost"
-              aria-label="Fit"
+              aria-label={t("factoryView.floor.fit")}
               onClick={() => stage.current?.fit(true)}
               title={t("factoryView.floor.fitTitle")}
               data-testid="factory-view-floor-fit"

@@ -318,7 +318,7 @@ export function CommandPalette() {
             />
             <Row
               icon={<PanelLeft />}
-              label={layout.focusMode ? "Exit focus mode" : "Focus mode"}
+              label={layout.focusMode ? t("extra.focus.exit") : t("extra.focus.enter")}
               keys="focusMode"
               onSelect={run(layout.toggleFocus)}
             />

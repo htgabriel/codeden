@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useClient } from "@/lib/api";
+import { useTranslation } from "@/lib/i18n";
 import { useSnapshotData } from "@/lib/queries";
 import type { OpenFollowup } from "@/lib/transcript/timeline";
 import { useComposerStore } from "@/stores/composer";
@@ -37,6 +38,7 @@ export const FollowupChips = memo(function FollowupChips({
   session: Session;
   followups: OpenFollowup[];
 }) {
+  const { t } = useTranslation();
   const client = useClient();
   const sendOnClick = useSnapshotData((s) => s.settings.followups.sendOnClick, false);
   const github = useSnapshotData(
@@ -52,18 +54,21 @@ export const FollowupChips = memo(function FollowupChips({
     // `send` queues behind a running turn too, one turn at a time.
     mutationFn: ({ prompt, mode }: { prompt: string; mode: "send" | "queue" }) =>
       client.sendMessage(session.id, { text: prompt }, mode),
-    onError: (e) => toast.error("Couldn't send the follow-up", { description: e.message }),
+    onError: (e) => toast.error(t("extra.followups.sendFailed"), { description: e.message }),
   });
   const issue = useMutation({
     mutationFn: ({ suggestion }: { key: string; suggestion: FollowupSuggestion }) =>
       client.github.createIssue(session.projectId ?? "", issueOf(suggestion)),
     onSuccess: (created, { key }) => {
       done(key);
-      toast.success(`Issue #${created.number} opened`, {
-        action: { label: "Open", onClick: () => window.open(created.url, "_blank", "noopener") },
+      toast.success(t("extra.followups.issueOpened", { number: created.number }), {
+        action: {
+          label: t("extra.followups.open"),
+          onClick: () => window.open(created.url, "_blank", "noopener"),
+        },
       });
     },
-    onError: (e) => toast.error("Couldn't open the issue", { description: e.message }),
+    onError: (e) => toast.error(t("extra.followups.issueFailed"), { description: e.message }),
   });
 
   if (followups.length === 0) return null;
@@ -94,7 +99,7 @@ export const FollowupChips = memo(function FollowupChips({
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                aria-label={`More for "${s.label ?? s.prompt}"`}
+                aria-label={t("extra.followups.moreFor", { label: s.label ?? s.prompt })}
                 className="flex h-full items-center rounded-r-full border-l border-border/60 pr-2 pl-1 hover:text-foreground"
               >
                 <ChevronDown className="size-3" />
@@ -109,9 +114,9 @@ export const FollowupChips = memo(function FollowupChips({
               >
                 <ListPlus />
                 <span className="flex min-w-0 flex-col">
-                  Queue it
+                  {t("extra.followups.queue")}
                   <span className="text-2xs text-muted-foreground">
-                    Runs after the current turn, one at a time
+                    {t("extra.followups.queueHelp")}
                   </span>
                 </span>
               </DropdownMenuItem>
@@ -122,15 +127,15 @@ export const FollowupChips = memo(function FollowupChips({
                 >
                   <CircleDot />
                   <span className="flex min-w-0 flex-col">
-                    Open as an issue
+                    {t("extra.followups.asIssue")}
                     <span className="text-2xs text-muted-foreground">
-                      Backlog for later: nothing runs now
+                      {t("extra.followups.asIssueHelp")}
                     </span>
                   </span>
                 </DropdownMenuItem>
               )}
               <DropdownMenuItem onSelect={() => done(key)}>
-                <X /> Dismiss
+                <X /> {t("extra.followups.dismiss")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

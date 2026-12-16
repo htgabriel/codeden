@@ -127,16 +127,16 @@ export const ThreadHeader = memo(function ThreadHeader({
   });
   const hasWorkspace = !!(session.workspace || session.worktreePath);
   const storageLabel = session.workspace?.dormant
-    ? "On demand"
+    ? t("factory.scoutNode.onDemand")
     : session.workspace?.paused
-      ? "Paused"
+      ? t("extra.threadHeader.paused")
       : session.worktreeRemovedAt
-        ? "Released"
+        ? t("extra.threadHeader.released")
         : session.workspace?.pinned
-          ? "Pinned"
+          ? t("extra.threadHeader.pinned")
           : session.status === "running"
-            ? "Running"
-            : "On disk";
+            ? t("workbench.checkRun.running")
+            : t("extra.threadHeader.onDisk");
   const project = useProject(session.projectId);
   const layout = useLayoutStore();
   const { sheetPanels, phone } = useViewport();
@@ -196,7 +196,7 @@ export const ThreadHeader = memo(function ThreadHeader({
                   : "text-muted-foreground",
             )}
           >
-            {session.archivedAt ? "Archived" : statusLabel[session.status]}
+            {session.archivedAt ? t("project.page.archived") : statusLabel[session.status]}
           </span>
         )}
       </div>
@@ -251,12 +251,12 @@ export const ThreadHeader = memo(function ThreadHeader({
                 className="text-muted-foreground hover:text-status-failed"
                 onClick={() => stop.mutate()}
                 disabled={stop.isPending}
-                aria-label="Stop turn"
+                aria-label={t("extra.threadHeader.stopTurn")}
               >
                 <Square className="size-3 fill-current" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Stop the turn · Ctrl .</TooltipContent>
+            <TooltipContent>{t("extra.threadHeader.stopTurnTip")}</TooltipContent>
           </Tooltip>
         )}
         <Tooltip>
@@ -309,7 +309,7 @@ export const ThreadHeader = memo(function ThreadHeader({
             {!phone && (
               <DropdownMenuItem onSelect={layout.toggleFocus}>
                 <Maximize2 />
-                {layout.focusMode ? "Exit focus mode" : "Focus mode"}
+                {layout.focusMode ? t("extra.focus.exit") : t("extra.focus.enter")}
                 <span className="ml-auto text-xs text-muted-foreground">Alt Shift F</span>
               </DropdownMenuItem>
             )}
@@ -338,13 +338,11 @@ export const ThreadHeader = memo(function ThreadHeader({
                     store.setText(
                       key,
                       (current ? `${current}\n` : "") +
-                        "Follow up on " +
-                        (session.title ?? session.purpose) +
-                        " (" +
-                        session.pr?.url +
-                        ", session " +
-                        session.id +
-                        "). ",
+                        t("extra.threadHeader.followUp", {
+                          title: session.title ?? session.purpose,
+                          url: session.pr?.url ?? "",
+                          id: session.id,
+                        }),
                     );
                     store.focus();
                   }}
@@ -359,22 +357,24 @@ export const ThreadHeader = memo(function ThreadHeader({
                 <DropdownMenuItem asChild>
                   <Link to="/settings/$section" params={{ section: "storage" }}>
                     <HardDrive />
-                    Storage & runners
+                    {t("extra.threadHeader.storage")}
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   disabled={workspace.isPending}
                   onSelect={() => workspace.mutate(session.workspace?.pinned ? "unpin" : "pin")}
                 >
-                  {session.workspace?.pinned ? "Unpin" : "Pin"} workspace
+                  {session.workspace?.pinned
+                    ? t("extra.threadHeader.unpin")
+                    : t("extra.threadHeader.pin")}
                 </DropdownMenuItem>
                 {session.workspace?.paused ? (
                   <DropdownMenuItem onSelect={() => workspace.mutate("wake")}>
-                    Resume runner
+                    {t("extra.threadHeader.resume")}
                   </DropdownMenuItem>
                 ) : session.worktreeRemovedAt ? (
                   <DropdownMenuItem onSelect={() => workspace.mutate("restore")}>
-                    Restore checkout
+                    {t("extra.threadHeader.restore")}
                   </DropdownMenuItem>
                 ) : (
                   session.worktreePath && (
@@ -382,7 +382,7 @@ export const ThreadHeader = memo(function ThreadHeader({
                       disabled={workspace.isPending || session.workspace?.pinned}
                       onSelect={() => workspace.mutate("finish")}
                     >
-                      Finish and release
+                      {t("extra.threadHeader.finish")}
                     </DropdownMenuItem>
                   )
                 )}

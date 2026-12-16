@@ -1,6 +1,7 @@
 import type { AutonomyMode, Project } from "@codeden/contracts";
 import { Check, Factory, Hand, Moon, Users } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { AutonomyDialog, ExperimentalBadge } from "./autonomy-dialog";
 import { MODES } from "./meta";
@@ -9,12 +10,13 @@ const icons = { manual: Hand, assisted: Users, software_factory: Factory, dark_f
 
 /** Selecting a mode opens its requirements and confirmation. Only a saved change is active. */
 export function ProjectMode({ project }: { project: Project }) {
+  const { t } = useTranslation();
   const [preview, setPreview] = useState<AutonomyMode | null>(null);
   const current = MODES.find((m) => m.id === project.autonomyMode);
   return (
-    <section className="@container space-y-2.5" aria-label="Project mode">
+    <section className="@container space-y-2.5" aria-label={t("extra.mode.title")}>
       <h2 className="flex items-center gap-2 text-sm font-medium">
-        Project mode
+        {t("extra.mode.title")}
         {current?.experimental && <ExperimentalBadge />}
       </h2>
       <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted/40 p-1 @[38rem]:grid-cols-4">

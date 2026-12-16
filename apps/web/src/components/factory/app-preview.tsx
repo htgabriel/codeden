@@ -21,17 +21,18 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { useClient } from "@/lib/api";
+import { useTranslation } from "@/lib/i18n";
 import { platform } from "@/lib/platform";
 
-const label: Record<FactoryPreview["phase"], string> = {
-  idle: "Stopped",
-  syncing: "Syncing with GitHub",
-  ready: "Ready to start",
-  installing: "Setting up",
-  starting: "Starting server",
-  running: "Running",
-  failed: "Stopped",
-};
+const label = {
+  idle: "extra.preview.phase.stopped",
+  syncing: "extra.preview.phase.syncing",
+  ready: "extra.preview.phase.ready",
+  installing: "extra.preview.phase.installing",
+  starting: "extra.preview.phase.starting",
+  running: "extra.preview.phase.running",
+  failed: "extra.preview.phase.stopped",
+} as const satisfies Record<FactoryPreview["phase"], string>;
 
 /** The same project process on the board, floor and project page. Closing the
  * dialog leaves the app running. Output stays out of snapshots and storage. */
@@ -42,6 +43,7 @@ export function AppPreviewButton({
   projectId: string;
   compact?: boolean;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const client = useClient();
   const cache = useQueryClient();
@@ -62,7 +64,7 @@ export function AppPreviewButton({
   const start = state?.phase === "ready" ? state.plan : null;
   const url = state?.url;
   const error = action.error?.message ?? status.error?.message ?? state?.error;
-  const title = running ? "Local app" : "Test app";
+  const title = running ? t("extra.preview.localApp") : t("extra.preview.testApp");
   return (
     <Dialog
       open={open}
@@ -89,12 +91,9 @@ export function AppPreviewButton({
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <MonitorPlay className="size-4 text-primary" /> Test app locally
+            <MonitorPlay className="size-4 text-primary" /> {t("extra.preview.testLocally")}
           </DialogTitle>
-          <DialogDescription>
-            Run the merged app in a separate checkout on this computer. It follows GitHub and
-            restarts after merges, even when this window is closed.
-          </DialogDescription>
+          <DialogDescription>{t("extra.preview.description")}</DialogDescription>
         </DialogHeader>
         {state && (
           <div className="space-y-3">
@@ -119,7 +118,7 @@ export function AppPreviewButton({
                       }
                     />
                   )}
-                  {label[state.phase]}
+                  {t(label[state.phase])}
                 </span>
               </div>
               {url && (
@@ -136,39 +135,42 @@ export function AppPreviewButton({
                 <div className="mt-3 space-y-1.5 border-t pt-3 text-xs">
                   {start && state.plan.setup.length > 0 && (
                     <div className="flex gap-2">
-                      <span className="w-12 shrink-0 text-muted-foreground">Setup</span>
+                      <span className="w-12 shrink-0 text-muted-foreground">
+                        {t("extra.preview.setup")}
+                      </span>
                       <code className="wrap-anywhere whitespace-pre-wrap">
                         {state.plan.setup.join("\n")}
                       </code>
                     </div>
                   )}
                   <div className="flex gap-2">
-                    <span className="w-12 shrink-0 text-muted-foreground">Run</span>
+                    <span className="w-12 shrink-0 text-muted-foreground">
+                      {t("extra.preview.run")}
+                    </span>
                     <code className="wrap-anywhere">{state.plan.command}</code>
                   </div>
                   {state.plan.cwd !== "." && (
-                    <p className="wrap-anywhere text-muted-foreground">From {state.plan.cwd}</p>
+                    <p className="wrap-anywhere text-muted-foreground">
+                      {t("extra.preview.from", { cwd: state.plan.cwd })}
+                    </p>
                   )}
                 </div>
               )}
             </div>
             {start && (
               <p className="text-xs leading-relaxed text-muted-foreground">
-                Only start a project you trust. Its commands and future merged code run locally with
-                your permissions. Your original branch updates only when clean and safe to
-                fast-forward.
+                {t("extra.preview.trust")}
               </p>
             )}
             {running && !url && (
-              <p className="text-xs text-muted-foreground">
-                Listening for a local address. If the app does not print one, set devServer.port in
-                .codeden/project.json.
-              </p>
+              <p className="text-xs text-muted-foreground">{t("extra.preview.listening")}</p>
             )}
             {state.localNote && <p className="text-xs text-muted-foreground">{state.localNote}</p>}
             {state.output && (
               <details className="text-xs" open={state.phase === "failed"}>
-                <summary className="cursor-pointer text-muted-foreground">Server output</summary>
+                <summary className="cursor-pointer text-muted-foreground">
+                  {t("extra.preview.output")}
+                </summary>
                 <pre className="mt-2 max-h-48 overflow-auto rounded-lg bg-muted p-3 whitespace-pre-wrap wrap-anywhere">
                   {state.output}
                 </pre>
@@ -190,7 +192,7 @@ export function AppPreviewButton({
               onClick={() => action.mutate({ action: "stop" })}
             >
               <Square />
-              Stop
+              {t("extra.preview.stop")}
             </Button>
           )}
           {running && (
@@ -201,12 +203,12 @@ export function AppPreviewButton({
               onClick={() => action.mutate({ action: "refresh" })}
             >
               <RotateCw />
-              Sync and restart
+              {t("extra.preview.syncRestart")}
             </Button>
           )}
           {url && (
             <Button size="sm" onClick={() => platform.openExternal(url)}>
-              Open app
+              {t("extra.preview.openApp")}
               <ArrowUpRight />
             </Button>
           )}
@@ -217,7 +219,7 @@ export function AppPreviewButton({
               onClick={() => action.mutate({ action: "start", planId: start.id })}
             >
               <Play />
-              Start app
+              {t("extra.preview.startApp")}
             </Button>
           )}
           {!running && !busy && !start && (
@@ -227,7 +229,7 @@ export function AppPreviewButton({
               onClick={() => action.mutate({ action: "prepare" })}
             >
               <RotateCw />
-              {error ? "Try again" : "Prepare app"}
+              {error ? t("extra.preview.tryAgain") : t("extra.preview.prepare")}
             </Button>
           )}
         </DialogFooter>

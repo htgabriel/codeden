@@ -89,30 +89,30 @@ export function NewSessionPage({ projectId }: { projectId: string }) {
           <div className="mx-auto flex max-w-xl flex-col items-center gap-2 px-4 py-6 text-center sm:py-8">
             <Logo className="mb-2 size-12" />
             <h2 className="text-2xl font-semibold tracking-tight sm:text-[28px]">
-              What should we work on?
+              {t("extra.newSession.heading")}
             </h2>
             <p className="text-sm text-muted-foreground wrap-anywhere">
               {project.name} ·{" "}
               {resolved.workspace === "repo_root"
-                ? "This isn't a git repository. The agent works directly in the project folder."
-                : "The agent gets its own worktree and branch when you send."}
+                ? t("extra.newSession.repoRoot")
+                : t("extra.newSession.worktree")}
             </p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
               {[
                 {
                   icon: ListChecks,
-                  label: "Plan a change",
-                  text: "Plan the following change before editing any files. ",
+                  label: t("extra.newSession.planLabel"),
+                  text: t("extra.newSession.planText"),
                 },
                 {
                   icon: Bug,
-                  label: "Fix a test",
-                  text: "Find the cause of this failing test, fix it and verify the result. ",
+                  label: t("extra.newSession.fixLabel"),
+                  text: t("extra.newSession.fixText"),
                 },
                 {
                   icon: GitPullRequest,
-                  label: "Review changes",
-                  text: "Review the latest changes for regressions and missing tests. ",
+                  label: t("extra.newSession.reviewLabel"),
+                  text: t("extra.newSession.reviewText"),
                 },
               ].map(({ icon: Icon, label, text }) => (
                 <Button
@@ -159,12 +159,10 @@ export function NewSessionPage({ projectId }: { projectId: string }) {
                 onChange={(e) => setSubscription(e.target.checked)}
               />
               <span>
-                <strong>Use my subscription</strong>
+                <strong>{t("extra.newSession.subscription")}</strong>
                 <span className="block text-muted-foreground">
-                  {subscription
-                    ? "Sign in on the Box. This task will never fall back to API billing."
-                    : "Server credentials may incur API charges. Without a key, CodeDen asks you to sign in."}{" "}
-                  Box charges are separate.
+                  {subscription ? t("extra.newSession.subOn") : t("extra.newSession.subOff")}{" "}
+                  {t("extra.newSession.boxCharges")}
                 </span>
               </span>
             </label>

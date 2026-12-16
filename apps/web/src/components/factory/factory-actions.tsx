@@ -49,13 +49,13 @@ export function FactoryRunButtons({ f, stopped }: { f: FactoryStatus; stopped: b
   return (
     <>
       <IconAction
-        label="Check now"
+        label={t("project.factoryActions.checkNow")}
         hint={
           stopped ? (
             t("project.factoryActions.killSwitchOn")
           ) : (
             <>
-              <span className="font-medium">Check now.</span>{" "}
+              <span className="font-medium">{t("project.factoryActions.checkNow")}.</span>{" "}
               {checkNowHelp(f.mode === "dark_factory")}
             </>
           )
@@ -68,12 +68,11 @@ export function FactoryRunButtons({ f, stopped }: { f: FactoryStatus; stopped: b
       </IconAction>
       {f.mode === "dark_factory" && f.scout && (
         <IconAction
-          label="Run scout now"
+          label={t("project.factoryActions.runScout")}
           hint={
             <>
-              <span className="font-medium">Run scout now.</span>{" "}
-              {blocked ??
-                "Start a scout round without waiting for the schedule or for the queue to run low."}
+              <span className="font-medium">{t("project.factoryActions.runScout")}.</span>{" "}
+              {blocked ?? t("extra.factoryActions.scoutHelp")}
             </>
           }
           disabled={scout.isPending || blocked !== null}

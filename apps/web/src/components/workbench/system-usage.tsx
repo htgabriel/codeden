@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useClient } from "@/lib/api";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { useLayoutStore } from "@/stores/layout";
 
@@ -69,6 +70,7 @@ function Meter({
 
 /** The meters for one sample: CPU, memory and, where a tool reports it, the first GPU. */
 function Meters({ usage }: { usage: SystemUsage }) {
+  const { t } = useTranslation();
   const { cpu, memory } = usage;
   const memPercent = memory.totalBytes > 0 ? (memory.usedBytes / memory.totalBytes) * 100 : 0;
   const gpu = usage.gpus[0];
@@ -79,14 +81,21 @@ function Meters({ usage }: { usage: SystemUsage }) {
         label="CPU"
         percent={cpu.percent}
         value={cpu.percent === null ? "…" : `${Math.round(cpu.percent)}%`}
-        detail={`CPU ${cpu.percent === null ? "measuring" : `${Math.round(cpu.percent)}%`} of ${cpu.cores} cores`}
+        detail={t("extra.systemUsage.cpu", {
+          value:
+            cpu.percent === null ? t("extra.systemUsage.measuring") : `${Math.round(cpu.percent)}%`,
+          cores: cpu.cores,
+        })}
       />
       <Meter
         short="RAM"
-        label="Memory"
+        label={t("workbench.loaded.memory")}
         percent={memPercent}
         value={`${Math.round(memPercent)}%`}
-        detail={`Memory ${formatGb(memory.usedBytes)} of ${formatGb(memory.totalBytes)} in use`}
+        detail={t("extra.systemUsage.memory", {
+          used: formatGb(memory.usedBytes),
+          total: formatGb(memory.totalBytes),
+        })}
       />
       {gpu && (
         <Meter
@@ -96,11 +105,18 @@ function Meters({ usage }: { usage: SystemUsage }) {
           value={gpu.percent === null ? "–" : `${Math.round(gpu.percent)}%`}
           detail={[
             gpu.name,
-            gpu.percent === null ? null : `${Math.round(gpu.percent)}% busy`,
+            gpu.percent === null
+              ? null
+              : t("extra.systemUsage.busy", { n: Math.round(gpu.percent) }),
             gpu.memoryUsedBytes !== null && gpu.memoryTotalBytes !== null
-              ? `${formatGb(gpu.memoryUsedBytes)} of ${formatGb(gpu.memoryTotalBytes)} video memory`
+              ? t("extra.systemUsage.video", {
+                  used: formatGb(gpu.memoryUsedBytes),
+                  total: formatGb(gpu.memoryTotalBytes),
+                })
               : null,
-            usage.gpus.length > 1 ? `+${usage.gpus.length - 1} more` : null,
+            usage.gpus.length > 1
+              ? t("extra.systemUsage.more", { n: usage.gpus.length - 1 })
+              : null,
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -117,6 +133,7 @@ function Meters({ usage }: { usage: SystemUsage }) {
  * General brings it back).
  */
 export function SystemUsageStrip() {
+  const { t } = useTranslation();
   const client = useClient();
   const setVisible = useLayoutStore((s) => s.setSystemUsageVisible);
   const { data, isError } = useQuery({
@@ -129,7 +146,7 @@ export function SystemUsageStrip() {
   });
   return (
     <section
-      aria-label="System usage"
+      aria-label={t("extra.general.systemUsage")}
       data-testid="system-usage"
       className="group/sys flex h-8 shrink-0 items-center gap-3 border-t border-border px-3"
     >
@@ -137,14 +154,14 @@ export function SystemUsageStrip() {
         <Meters usage={data} />
       ) : (
         <span className="flex-1 text-3xs text-muted-foreground">
-          {isError ? "System usage unavailable" : "Measuring…"}
+          {isError ? t("extra.systemUsage.unavailable") : t("extra.systemUsage.measuringShort")}
         </span>
       )}
       <button
         type="button"
         onClick={() => setVisible(false)}
-        aria-label="Hide system usage"
-        title="Hide system usage"
+        aria-label={t("extra.systemUsage.hide")}
+        title={t("extra.systemUsage.hide")}
         className="-mr-1 flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground/70 opacity-0 transition-opacity group-hover/sys:opacity-100 hover:text-foreground focus-visible:opacity-100 touch:opacity-100"
       >
         <X className="size-3" />

@@ -213,7 +213,7 @@ export const factoryBR: Catalog<typeof factory> = {
     test_results:
       "O PR informa os resultados dos testes (uma seção Resultados dos testes ou a saída anexada).",
     review:
-      "Uma sessão revisora independente o aprovou (mudanças só de documentação pulam esta etapa).",
+      "Uma sessão revisora independente o aprovou (mudanças só de documentação pulam esta etapa, e também o trabalho que chegou à revisão enquanto as revisões estavam desligadas nas configurações).",
     security: "O comando de auditoria e o revisor não encontraram problemas.",
     ui_evidence: "Mudanças de interface têm capturas de tela anexadas.",
     size: "Pequeno o bastante para a fábrica.",

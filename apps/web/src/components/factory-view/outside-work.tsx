@@ -2,6 +2,7 @@ import { type FactoryStatus, isFactorySession, type Session } from "@codeden/con
 import { Link } from "@tanstack/react-router";
 import { Activity } from "lucide-react";
 import { isActive } from "@/lib/format";
+import { useTranslation } from "@/lib/i18n";
 import type { ViewPipeline } from "./stages";
 
 /**
@@ -43,6 +44,7 @@ export function OutsideWork({
   pipeline: ViewPipeline;
   count: number;
 }) {
+  const { t } = useTranslation();
   if (count === 0 || hasActiveCards(pipeline)) return null;
   return (
     <p
@@ -51,14 +53,13 @@ export function OutsideWork({
     >
       <Activity className="size-3 shrink-0" aria-hidden />
       <span>
-        No factory work in progress · {count} other {count === 1 ? "session" : "sessions"} running
-        in this project ·{" "}
+        {t("extra.outside.running", { count })}{" "}
         <Link
           to="/projects/$projectId"
           params={{ projectId: f.projectId }}
           className="text-primary hover:underline"
         >
-          View project
+          {t("extra.outside.viewProject")}
         </Link>
       </span>
     </p>

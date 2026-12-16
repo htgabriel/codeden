@@ -5,7 +5,6 @@ import {
   type FactoryWorkItem,
   factoryNeed,
   factoryNeedLabel,
-  REVIEWS_OFF_HINT,
   type SessionStatus,
 } from "@codeden/contracts";
 import { stepLabel } from "@/components/factory/meta";
@@ -54,7 +53,8 @@ export type ViewStageId = (typeof STAGE_IDS)[number];
  * reviews there, but pull requests still wait in it for CI and the automatic merge checks, so
  * only its heading is greyed out.
  */
-export const REVIEWING_OFF_HINT = `${REVIEWS_OFF_HINT} Pull requests wait here for CI and the automatic merge checks only.`;
+export const reviewingOffHint = (): string =>
+  `${i18n.t("extra.reviewsOff.hint")} ${i18n.t("extra.reviewsOff.reviewing")}`;
 
 /**
  * Where a card is drawn: a pipeline stage, or the lane of work that waits on a person (whatever

@@ -176,7 +176,9 @@ export function Composer({
                   <button
                     type="button"
                     aria-pressed={mode === m}
-                    aria-label={m === "queue" ? "Queue" : "Steer"}
+                    aria-label={
+                      m === "queue" ? t("extra.composer.queue") : t("extra.composer.steer")
+                    }
                     onClick={() => setMode(m)}
                     className={cn(
                       "flex h-full items-center rounded-md px-1.5 text-muted-foreground transition-colors hover:text-foreground pointer-coarse:px-3",
@@ -191,9 +193,7 @@ export function Composer({
                   </button>
                 </TooltipTrigger>
                 <TooltipContent className="max-w-56">
-                  {m === "queue"
-                    ? "Queue: send your message after the running turn ends"
-                    : "Steer: send it into the running turn now (Ctrl Enter)"}
+                  {m === "queue" ? t("extra.composer.queueTip") : t("extra.composer.steerTip")}
                 </TooltipContent>
               </Tooltip>
             ))}
@@ -287,7 +287,7 @@ export const SessionComposer = memo(function SessionComposer({
       source={{ kind: "session", sessionId: session.id }}
       placeholder={
         session.status === "waiting" && running
-          ? "Queue a follow-up while the agent waits…"
+          ? t("extra.composer.queueWaiting")
           : running
             ? t("orchestrator.composer.runningPlaceholder")
             : composerPlaceholders[session.role]

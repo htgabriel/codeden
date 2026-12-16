@@ -206,7 +206,7 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
                 onClick={() => setBoardOnly(!boardOnly)}
               >
                 {focusing ? <Minimize2 /> : <Maximize2 />}
-                {focusing ? "Exit focus" : "Focus board"}
+                {focusing ? t("extra.viewHeader.exitFocus") : t("extra.viewHeader.focusBoard")}
               </Button>
             )
           }
@@ -221,7 +221,7 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
             role="status"
             className="border-b border-status-waiting/30 bg-status-waiting/[0.06] px-4 py-2 text-xs"
           >
-            <strong>Factory needs attention</strong> · {f.stallReason}
+            <strong>{t("extra.factoryPanel.attention")}</strong> · {f.stallReason}
           </p>
         )}
         <div className="flex min-h-0 flex-1">

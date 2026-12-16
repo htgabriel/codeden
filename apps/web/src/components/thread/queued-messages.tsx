@@ -250,7 +250,7 @@ export const QueuedMessages = memo(function QueuedMessages({
                 "ml-auto shrink-0 tabular-nums",
                 waited >= LONG_WAIT_MS && "font-medium text-status-waiting",
               )}
-              title={`The next message was queued ${new Date(next).toLocaleString()}`}
+              title={t("extra.queued.nextAt", { when: new Date(next).toLocaleString() })}
             >
               next waiting {ageShort(next, now)}
             </span>

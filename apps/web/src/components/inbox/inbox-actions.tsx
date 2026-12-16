@@ -120,14 +120,15 @@ export function PrReviewStatus({ item }: { item: InboxItem }) {
  * (#673), or a bulk dismiss. Nothing for anything else.
  */
 export function RestoreButton({ item }: { item: InboxItem }) {
+  const { t } = useTranslation();
   const client = useClient();
   const restore = useMutation({
     mutationFn: () => client.restoreInbox([item.id]),
-    onError: (e: Error) => toast.error("Couldn't restore it", { description: e.message }),
+    onError: (e: Error) => toast.error(t("extra.restore.failed"), { description: e.message }),
     onSuccess: (res) =>
       res.restored > 0
-        ? toast.success("Restored to the inbox")
-        : toast.warning("It changed since; nothing to restore"),
+        ? toast.success(t("extra.restore.done"))
+        : toast.warning(t("extra.restore.changed")),
   });
   if (!inboxRestorable(item)) return null;
   return (
@@ -138,7 +139,7 @@ export function RestoreButton({ item }: { item: InboxItem }) {
       onClick={() => restore.mutate()}
       disabled={restore.isPending}
     >
-      <Undo2 /> Restore
+      <Undo2 /> {t("workbench.diff.restore")}
     </Button>
   );
 }

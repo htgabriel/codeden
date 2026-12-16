@@ -112,7 +112,7 @@ function ActionApprovalCard({
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           {item.options.includes("allow_once") && (
             <Button size="default" disabled={busy} onClick={() => decide.mutate("allow_once")}>
-              <Check /> Approve once
+              <Check /> {t("extra.approval.once")}
             </Button>
           )}
           {item.options.includes("deny") && (
@@ -133,7 +133,7 @@ function ActionApprovalCard({
               disabled={busy}
               onClick={() => decide.mutate("allow_session")}
             >
-              Always allow this session
+              {t("inbox.approval.alwaysAllow")}
             </Button>
           )}
           {!compact && item.cwd && (

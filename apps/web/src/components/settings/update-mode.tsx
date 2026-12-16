@@ -6,21 +6,24 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useTranslation } from "@/lib/i18n";
+import { i18n, useTranslation } from "@/lib/i18n";
 import { useUpdates } from "@/lib/updates";
 import { SettingRow, useSettings } from "./settings-ui";
 
 /** Help text for where this install gets its updates from. */
 export function updateModeHelp(mode: UpdateMode, source: InstallSource | undefined): string {
-  if (mode === "off") return "Checks for CodeDen and provider CLI updates are off.";
+  if (mode === "off") return i18n.t("extra.updateMode.off");
   const desktop = source === "desktop";
   const app =
     mode === "notify"
-      ? "CodeDen offers an update when one is available."
+      ? i18n.t("extra.updateMode.notify")
       : desktop
-        ? "CodeDen downloads updates and installs them when you quit."
-        : "CodeDen downloads updates for the next launch.";
-  return `Checks ${desktop ? "GitHub Releases" : "npm"} for CodeDen and npm for provider CLIs on launch and every 6 hours. ${app} CLI updates always need your approval in Providers.`;
+        ? i18n.t("extra.updateMode.desktop")
+        : i18n.t("extra.updateMode.nextLaunch");
+  return i18n.t("extra.updateMode.checks", {
+    source: desktop ? "GitHub Releases" : "npm",
+    app,
+  });
 }
 
 /** Settings > General > Updates (§16, §17): off, notify, or install automatically. */

@@ -19,6 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { useClient } from "@/lib/api";
 import { useCliUpdates } from "@/lib/cli-updates";
 import { copyWithFeedback } from "@/lib/copy";
+import { useTranslation } from "@/lib/i18n";
 import { setupKey, snapshotKey, useSetupStatus, useSnapshotData } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { SettingsSection, useSettings } from "./settings-ui";
@@ -34,6 +35,7 @@ function ProviderRow({
   busy: boolean;
   review: (tool: CliUpdate) => void;
 }) {
+  const { t } = useTranslation();
   const { settings, update } = useSettings();
   const { disabled } = settings.providers;
   const checks = useSetupStatus({ staleTime: 60_000 });
@@ -56,16 +58,16 @@ function ProviderRow({
             )}
           >
             {off
-              ? "Off"
+              ? t("extra.cli.state.off")
               : !availability.ready
                 ? availability.reason
                 : !provider
-                  ? "Unavailable"
+                  ? t("extra.cli.state.unavailable")
                   : checks.isPending
-                    ? "Checking…"
+                    ? t("extra.cli.state.checking")
                     : checks.isError
-                      ? "Status unknown"
-                      : "Ready"}
+                      ? t("extra.cli.state.unknown")
+                      : t("extra.cli.state.ready")}
           </span>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
@@ -77,7 +79,7 @@ function ProviderRow({
               {tool.current}
               {tool.updateAvailable && (
                 <>
-                  <ArrowRight className="size-3" aria-label="update available" />
+                  <ArrowRight className="size-3" aria-label={t("extra.cli.updateAvailable")} />
                   <span className="text-foreground">{tool.latest}</span>
                 </>
               )}
@@ -86,8 +88,10 @@ function ProviderRow({
           {ready && (
             <span>
               {tool && " · "}
-              {provider.models.length} models ·{" "}
-              {Object.values(provider.capabilities).filter(Boolean).length} capabilities
+              {t("extra.cli.models", {
+                models: provider.models.length,
+                capabilities: Object.values(provider.capabilities).filter(Boolean).length,
+              })}
             </span>
           )}
         </div>
@@ -95,7 +99,7 @@ function ProviderRow({
       <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
         {!ready && !off && (
           <Link to="/setup" className="text-xs font-medium underline underline-offset-4">
-            Open setup
+            {t("extra.cli.openSetup")}
           </Link>
         )}
         {tool?.command ? (
@@ -104,19 +108,23 @@ function ProviderRow({
             variant="outline"
             disabled={busy}
             onClick={() => review(tool)}
-            aria-label={(tool.updateAvailable ? "Update " : "Check and update ") + label}
+            aria-label={
+              tool.updateAvailable
+                ? t("extra.cli.updateAria", { label: label ?? id })
+                : t("extra.cli.checkUpdateAria", { label: label ?? id })
+            }
           >
-            {tool.updateAvailable ? "Review update" : "Check and update"}
+            {tool.updateAvailable ? t("extra.cli.review") : t("extra.cli.checkUpdate")}
           </Button>
         ) : tool?.latest && !tool.updateAvailable && !tool.error ? (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Check className="size-3.5 text-status-done" /> Up to date
+            <Check className="size-3.5 text-status-done" /> {t("extra.cli.upToDate")}
           </span>
         ) : null}
         {provider && (
           <Switch
             checked={!off}
-            aria-label={`Use ${label}`}
+            aria-label={t("extra.cli.use", { label: label ?? id })}
             onCheckedChange={(on) =>
               update({
                 providers: { disabled: on ? disabled.filter((k) => k !== id) : [...disabled, id] },
@@ -142,6 +150,7 @@ function ProviderRow({
 
 /** The preview is inert. Only the confirmed tool and version preconditions go to the server. */
 export function CliUpdates() {
+  const { t } = useTranslation();
   const { query, queryKey, enabled, count } = useCliUpdates();
   const client = useClient();
   const cache = useQueryClient();
@@ -172,10 +181,10 @@ export function CliUpdates() {
       const version = status.tools.find((t) => t.id === tool.id)?.current;
       const message =
         version === tool.current
-          ? `${tool.label} checked · still on ${version}`
+          ? t("extra.cli.stillOn", { label: tool.label, version })
           : version
-            ? `${tool.label} updated to ${version}`
-            : `${tool.label} checked`;
+            ? t("extra.cli.updatedTo", { label: tool.label, version })
+            : t("extra.cli.checked", { label: tool.label });
       toast.success(message);
       // Re-detection runs on the server. Compare the two lists only after it finishes.
       await cache.invalidateQueries({ queryKey: snapshotKey });
@@ -187,10 +196,10 @@ export function CliUpdates() {
         .map((m) => m.label);
       const summary =
         !fresh || !previous || cache.getQueryState(snapshotKey)?.status === "error"
-          ? "Model changes could not be verified."
+          ? t("extra.cli.unverified")
           : added?.length
-            ? `New models · ${added.join(", ")}`
-            : "No new models listed.";
+            ? t("extra.cli.newModels", { models: added.join(", ") })
+            : t("extra.cli.noNew");
       setResult(`${message}. ${summary}`);
     },
     onError: () => {
@@ -204,39 +213,41 @@ export function CliUpdates() {
   const checked = status?.checkedAt && new Date(status.checkedAt);
   return (
     <SettingsSection
-      title="Installed providers"
-      description="Turning a provider off only affects new work. CLI updates need your approval and may unlock new models."
-      hint="CodeDen checks npm for releases every six hours while open. Tools with their own update channels may offer different versions. Turn checks off in General → Updates."
+      title={t("prefs.providers.installedTitle")}
+      description={t("extra.cli.description")}
+      hint={t("extra.cli.hint")}
     >
       {!enabled ? (
-        <p className="px-4 py-3 text-xs text-muted-foreground">
-          CLI checks are off. Enable updates in General or check your server configuration.
-        </p>
+        <p className="px-4 py-3 text-xs text-muted-foreground">{t("extra.cli.off")}</p>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div className="text-xs text-muted-foreground" role="status">
             {checking ? (
-              "Checking versions…"
+              t("extra.cli.checkingVersions")
             ) : query.isError || check.isError ? (
-              <span className="text-status-waiting">Couldn't check versions. Try again.</span>
+              <span className="text-status-waiting">{t("extra.cli.checkFailed")}</span>
             ) : !status?.tools.length ? (
-              "No supported CLIs detected."
+              t("extra.cli.none")
             ) : (
               <>
                 {count > 0 && (
                   <span className="font-medium text-foreground">
-                    {count} update{count === 1 ? "" : "s"} available ·{" "}
+                    {t("extra.cli.count", { count })}
                   </span>
                 )}
                 {checked
-                  ? "Checked " +
-                    checked.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
-                  : "Local installation"}
+                  ? t("extra.cli.checkedAt", {
+                      at: checked.toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }),
+                    })
+                  : t("extra.cli.local")}
               </>
             )}
           </div>
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => check.mutate()}>
-            <RefreshCw className={cn(checking && "animate-spin")} /> Check now
+            <RefreshCw className={cn(checking && "animate-spin")} /> {t("extra.cli.checkNow")}
           </Button>
         </div>
       )}
@@ -248,7 +259,7 @@ export function CliUpdates() {
           <p className="min-w-40 flex-1 wrap-anywhere">{result}</p>
           {canReturn && fromPicker && (
             <Button size="sm" variant="outline" onClick={() => router.history.back()}>
-              Back to previous screen
+              {t("extra.cli.back")}
             </Button>
           )}
         </div>
@@ -280,13 +291,18 @@ export function CliUpdates() {
           <DialogContent className="sm:max-w-md" showCloseButton={!install.isPending}>
             <DialogHeader>
               <DialogTitle>
-                {selected.latest ? "Update" : "Check and update"} {selected.label}?
+                {selected.latest
+                  ? t("extra.cli.dialogUpdate", { label: selected.label })
+                  : t("extra.cli.dialogCheck", { label: selected.label })}
               </DialogTitle>
               <DialogDescription>
                 {selected.latest
-                  ? `Installed ${selected.current} · Available ${selected.latest}. `
-                  : `Installed ${selected.current}. The tool checks and installs its own updates. `}
-                This changes the CLI for other apps that use it. Finish active sessions first.
+                  ? t("extra.cli.installedAvailable", {
+                      current: selected.current,
+                      latest: selected.latest,
+                    })
+                  : t("extra.cli.installedSelf", { current: selected.current })}
+                {t("extra.cli.warning")}
               </DialogDescription>
             </DialogHeader>
             <div className="min-w-0 space-y-2 text-xs">
@@ -296,8 +312,10 @@ export function CliUpdates() {
                 <Button
                   size="icon-xs"
                   variant="ghost"
-                  aria-label="Copy command"
-                  onClick={() => void copyWithFeedback(selected.command ?? "", "Command copied")}
+                  aria-label={t("extra.cli.copyCommand")}
+                  onClick={() =>
+                    void copyWithFeedback(selected.command ?? "", t("storage.row.commandCopied"))
+                  }
                 >
                   <Copy />
                 </Button>
@@ -310,15 +328,15 @@ export function CliUpdates() {
             </div>
             <DialogFooter>
               <Button variant="outline" disabled={install.isPending} onClick={() => select(null)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
               <Button disabled={busy || !enabled} onClick={() => install.mutate(selected)}>
                 {install.isPending ? (
                   <>
-                    <Loader2 className="animate-spin" /> Updating…
+                    <Loader2 className="animate-spin" /> {t("extra.cli.updating")}
                   </>
                 ) : (
-                  "Update now"
+                  t("extra.cli.updateNow")
                 )}
               </Button>
             </DialogFooter>

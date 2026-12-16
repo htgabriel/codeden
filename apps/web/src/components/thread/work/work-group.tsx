@@ -143,7 +143,7 @@ export function WorkGroup({
           <Layers className="size-3.5" />
         </span>
         <span className="min-w-0 truncate text-muted-foreground">
-          {paused ? "Waiting for input" : summarizeWork(entries)}
+          {paused ? t("extra.work.waitingInput") : summarizeWork(entries)}
         </span>
         {failed > 0 && (
           <span className="shrink-0 rounded bg-status-failed/12 px-1.5 text-3xs font-medium text-status-failed">

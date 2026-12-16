@@ -87,7 +87,7 @@ export function useHiddenModels(): {
         models: { hidden: { [providerId]: ids } },
       },
     );
-    toast(hiding ? "Model hidden" : "Model shown", {
+    toast(hiding ? i18n.t("extra.picker.hidden") : i18n.t("extra.picker.shown"), {
       id: `model-visibility-${providerId}-${modelId}`,
       description: modelId,
       action: {

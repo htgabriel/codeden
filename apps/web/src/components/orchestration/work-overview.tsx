@@ -4,16 +4,17 @@ import { useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUpcomingRuns } from "@/lib/automations";
 import { ageShort, isActive, statusLabel, until } from "@/lib/format";
+import { useTranslation } from "@/lib/i18n";
 import { useSnapshot } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import { useViewport } from "@/lib/viewport";
 import { useLayoutStore } from "@/stores/layout";
 
 const groups = [
-  { id: "needs", label: "Needs you", icon: Inbox },
-  { id: "running", label: "In progress", icon: Radio },
-  { id: "recent", label: "Completed", icon: CircleCheck },
-  { id: "next", label: "Coming up", icon: CalendarClock },
+  { id: "needs", label: "extra.overview.needs", icon: Inbox },
+  { id: "running", label: "extra.overview.running", icon: Radio },
+  { id: "recent", label: "extra.overview.recent", icon: CircleCheck },
+  { id: "next", label: "extra.overview.next", icon: CalendarClock },
 ] as const;
 type Group = (typeof groups)[number]["id"];
 const row =
@@ -32,6 +33,7 @@ function Detail({ title, summary, meta }: { title: string; summary: string; meta
 
 /** A single expanded section keeps the chat and composer in reach on small screens. */
 export function WorkOverview() {
+  const { t } = useTranslation();
   const { data } = useSnapshot();
   const upcoming = useUpcomingRuns();
   const [active, setActive] = useState<Group | null>(null);
@@ -40,7 +42,10 @@ export function WorkOverview() {
   if (focus && !drawerNav) return null;
   if (!data) return <Skeleton className="mx-auto my-2 h-10 w-4/5" />;
   const projects = new Map(data.projects.map((p) => [p.id, p.name]));
-  const project = (id: string | null) => (id ? (projects.get(id) ?? "Project") : "Workspace");
+  const project = (id: string | null) =>
+    id
+      ? (projects.get(id) ?? t("orchestrator.roleChat.project"))
+      : t("orchestrator.workspace.label");
   const needs = data.inbox
     .filter((i) => i.status === "open")
     .sort((a, b) => Number(b.priority === "high") - Number(a.priority === "high"));
@@ -59,17 +64,20 @@ export function WorkOverview() {
     next: next.length,
   };
   const messages = {
-    needs: "Your inbox is clear.",
-    running: "No agents are working right now.",
-    recent: "Finished sessions will appear here.",
+    needs: t("extra.overview.clear"),
+    running: t("extra.overview.idle"),
+    recent: t("extra.overview.finished"),
     next: upcoming.isLoading
-      ? "Loading the schedule…"
+      ? t("extra.overview.loading")
       : upcoming.isError
-        ? "Couldn't load the schedule."
-        : "No upcoming runs.",
+        ? t("extra.overview.loadFailed")
+        : t("extra.overview.none"),
   };
   return (
-    <section aria-label="Workspace overview" className="@container shrink-0 border-b bg-muted/15">
+    <section
+      aria-label={t("extra.overview.aria")}
+      className="@container shrink-0 border-b bg-muted/15"
+    >
       <div className="mx-auto grid max-w-[48rem] grid-cols-2 gap-1 px-3 py-2 @[32rem]:grid-cols-4">
         {groups.map(({ id, label, icon: Icon }) => (
           <button
@@ -84,7 +92,7 @@ export function WorkOverview() {
             )}
           >
             <Icon className="size-4" />
-            {label}
+            {t(label)}
             <span className="ml-auto tabular-nums">
               {id === "next" && !upcoming.data ? "–" : counts[id]}
             </span>

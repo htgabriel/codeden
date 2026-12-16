@@ -83,7 +83,7 @@ export function useProjectActions() {
         } catch (error) {
           const { defaultProvider, defaultModel, defaultEffort, defaultSpeed, autonomy } = project;
           set({ defaultProvider, defaultModel, defaultEffort, defaultSpeed, autonomy });
-          toast.error(`Couldn't change ${project.name}'s session defaults`, {
+          toast.error(i18n.t("messages.projectActions.defaultsFailed", { name: project.name }), {
             description: message(error),
           });
           return false;

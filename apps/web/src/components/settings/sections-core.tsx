@@ -68,23 +68,23 @@ export function GeneralSettings() {
             ]}
           />
         </SettingRow>
-        <SettingRow label="Display density" help="Spacing and text size on this device.">
+        <SettingRow label={t("extra.general.density")} help={t("extra.general.densityHelp")}>
           <Segmented<typeof density>
             value={density}
             onChange={setDensity}
             options={[
-              { value: "comfortable", label: "Comfortable" },
-              { value: "compact", label: "Compact" },
+              { value: "comfortable", label: t("extra.general.comfortable") },
+              { value: "compact", label: t("extra.general.compact") },
             ]}
           />
         </SettingRow>
         <SettingRow
-          label="System usage"
-          help="CPU, memory and GPU load at the foot of a session's side panel."
+          label={t("extra.general.systemUsage")}
+          help={t("extra.general.systemUsageHelp")}
         >
           <Switch
             checked={systemUsage}
-            aria-label="Show system usage"
+            aria-label={t("extra.general.showSystemUsage")}
             onCheckedChange={setSystemUsage}
           />
         </SettingRow>
@@ -111,11 +111,11 @@ export function GeneralSettings() {
       </SettingsSection>
       <SettingsSection
         title={t("prefs.general.agentSessionsTitle")}
-        description="Keep agent sessions going on their own."
+        description={t("extra.general.agentSessionsDescription")}
       >
         <SettingRow
           label={t("prefs.general.prFeedback")}
-          help="Tell the agent when its pull request fails checks, gets review comments or conflicts."
+          help={t("extra.general.prFeedbackShort")}
           hint={t("prefs.general.prFeedbackHelp")}
         >
           <Switch
@@ -125,7 +125,7 @@ export function GeneralSettings() {
         </SettingRow>
         <SettingRow
           label={t("prefs.general.autoRetry")}
-          help="Carry on after an overloaded API, a dropped connection or a usage limit."
+          help={t("extra.general.autoRetryShort")}
           hint={t("prefs.general.autoRetryHelp")}
         >
           <Switch

@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useClient } from "@/lib/api";
 import { ACTION_LABEL } from "@/lib/browser-action";
+import { useTranslation } from "@/lib/i18n";
 import type { SceneAgent } from "../scene/agents";
 import type { FloorStage } from "./stage";
 import { type Capture, usePreview, usePreviewFeed } from "./use-preview";
@@ -36,6 +37,7 @@ export function AppPreview({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t } = useTranslation();
   const preview = usePreview(projectId, agents, live);
   const { sessionId, shot } = preview;
   const id = sessionId ?? shot?.sessionId;
@@ -47,10 +49,10 @@ export function AppPreview({
         onClick={() => onOpenChange(true)}
         className="flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium hover:bg-accent"
         aria-haspopup="dialog"
-        title={title ?? "Follow browser activity and review saved screenshots"}
+        title={title ?? t("extra.floorPreview.follow")}
       >
-        <Monitor className="size-4 text-primary" /> App preview
-        {sessionId && <span className="sr-only">Live</span>}
+        <Monitor className="size-4 text-primary" /> {t("extra.floorPreview.appPreview")}
+        {sessionId && <span className="sr-only">{t("extra.floorPreview.live")}</span>}
       </button>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <PreviewSurface stage={stage} preview={preview} open={open} title={title} id={id} />
@@ -72,18 +74,23 @@ function PreviewSurface({
   title?: string;
   id?: string;
 }) {
+  const { t } = useTranslation();
   const { sessionId, shot, visible } = preview;
   const { frame, action, failed } = usePreviewFeed(sessionId, shot, visible);
   const [broken, setBroken] = useState(false);
-  const label = sessionId ? "Live" : shot ? "Screenshot" : "App preview";
+  const label = sessionId
+    ? t("extra.floorPreview.live")
+    : shot
+      ? t("extra.floorPreview.screenshot")
+      : t("extra.floorPreview.appPreview");
   const waiting =
     failed || broken || (!sessionId && preview.failed)
-      ? "Preview unavailable"
+      ? t("extra.floorPreview.unavailable")
       : sessionId
-        ? "Waiting for a browser frame…"
+        ? t("extra.floorPreview.frame")
         : preview.busy
-          ? "Looking for previews…"
-          : "Waiting for a browser session";
+          ? t("extra.floorPreview.looking")
+          : t("extra.floorPreview.session");
   const empty = !frame || broken;
   useEffect(() => {
     if (empty) stage.current?.setPreview(null);
@@ -108,10 +115,10 @@ function PreviewSurface({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3 pr-12">
             <DialogTitle className="flex items-center gap-2 text-sm">
               <Monitor className="size-4 text-primary" />
-              App preview
+              {t("extra.floorPreview.appPreview")}
             </DialogTitle>
             <DialogDescription className="sr-only">
-              Read-only view of the factory browser and its latest screenshots.
+              {t("extra.floorPreview.description")}
             </DialogDescription>
             <SourcePicker preview={preview} />
             {id && (
@@ -120,7 +127,7 @@ function PreviewSurface({
                 params={{ sessionId: id }}
                 className="ml-auto flex items-center gap-1.5 text-xs hover:text-primary"
               >
-                Open session <ExternalLink className="size-3.5" />
+                {t("extra.floorPreview.openSession")} <ExternalLink className="size-3.5" />
               </Link>
             )}
           </div>
@@ -132,8 +139,7 @@ function PreviewSurface({
                 <Monitor className="mx-auto mb-4 size-8 opacity-60" />
                 <p>{waiting}</p>
                 <p className="text-xs leading-relaxed text-white/65">
-                  When a factory agent tests the app in CodeDen's browser, you can follow along
-                  here. Saved screenshots remain available after the session ends.
+                  {t("extra.floorPreview.empty")}
                 </p>
               </div>
             )}
@@ -158,14 +164,15 @@ function PreviewSurface({
 }
 
 function SourcePicker({ preview: p }: { preview: Preview }) {
+  const { t } = useTranslation();
   return (
     <select
-      aria-label="Preview source"
+      aria-label={t("extra.floorPreview.source")}
       value={p.pinned ?? (p.saved ? "saved" : "")}
       className="h-8 max-w-[min(55vw,22rem)] truncate rounded-md border bg-background px-2 text-xs"
       onChange={(e) => p.choose(e.target.value ? { sessionId: e.target.value } : null)}
     >
-      <option value="">Follow activity</option>
+      <option value="">{t("extra.floorPreview.followActivity")}</option>
       {p.opened.map((id) => (
         <option key={id} value={id}>
           {p.sources.get(id)}
@@ -173,7 +180,7 @@ function SourcePicker({ preview: p }: { preview: Preview }) {
       ))}
       {p.saved && (
         <option value="saved" disabled>
-          Saved screenshot
+          {t("extra.floorPreview.saved")}
         </option>
       )}
     </select>
@@ -181,6 +188,7 @@ function SourcePicker({ preview: p }: { preview: Preview }) {
 }
 
 function History({ preview: p }: { preview: Preview }) {
+  const { t } = useTranslation();
   const client = useClient();
   if (!p.shots.length) return null;
   return (
@@ -191,7 +199,7 @@ function History({ preview: p }: { preview: Preview }) {
         aria-pressed={!p.pinned && !p.saved}
         className="flex w-24 shrink-0 flex-col items-center justify-center gap-1 rounded-lg border text-xs hover:bg-muted aria-pressed:border-primary"
       >
-        <Radio className="size-4" /> Follow activity
+        <Radio className="size-4" /> {t("extra.floorPreview.followActivity")}
       </button>
       {p.shots.map((shot) => (
         <button

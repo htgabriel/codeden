@@ -25,9 +25,9 @@ export function DailyBudgetRow({
   const id = useId();
   return (
     <FactoryRow
-      label="Daily budget (USD)"
+      label={t("tuning.budget.dailyUsd")}
       htmlFor={id}
-      help="The factory pauses until tomorrow once it's spent."
+      help={t("tuning.budget.dailyUsdHelp")}
     >
       <NumberField
         id={id}
@@ -63,18 +63,18 @@ export function SpendingGroup({
   const id = useId();
   const item = limits.itemBudget;
   return (
-    <FactoryGroup title="Spending">
+    <FactoryGroup title={t("tuning.budget.spending")}>
       <FactoryRow
-        label="Daily budget (tokens)"
+        label={t("tuning.budget.dailyTokens")}
         htmlFor={`${id}-tok`}
-        help="Optional, alongside the USD budget."
+        help={t("tuning.budget.dailyTokensHelp")}
       >
         <NumberField
           id={`${id}-tok`}
           optional
           min={0}
           value={limits.dailyBudget.tokens}
-          placeholder="No token limit"
+          placeholder={t("tuning.budget.noTokenLimit")}
           onChange={(tokens) =>
             onChange({
               ...limits,
@@ -85,16 +85,16 @@ export function SpendingGroup({
         />
       </FactoryRow>
       <SwitchRow
-        label="Count all project spend"
-        help="Off: only the factory's own agents count."
+        label={t("tuning.budget.scope")}
+        help={t("tuning.budget.scopeHelp")}
         checked={limits.budgetScope === "project"}
         onChange={(all) => onChange({ ...limits, budgetScope: all ? "project" : "factory" })}
       />
       <FactoryRow
-        label="Cap per item (USD)"
+        label={t("tuning.budget.itemUsd")}
         htmlFor={`${id}-item-usd`}
-        help="An item that spends this much stops for you."
-        hint="Optional. An item that reaches the cap stops and waits for you; a retry gives it the same again. Empty: no cap."
+        help={t("tuning.budget.itemUsdHelp")}
+        hint={t("tuning.budget.itemUsdHint")}
       >
         <NumberField
           id={`${id}-item-usd`}
@@ -110,9 +110,9 @@ export function SpendingGroup({
         />
       </FactoryRow>
       <FactoryRow
-        label="Cap per item (tokens)"
+        label={t("tuning.budget.itemTokens")}
         htmlFor={`${id}-item-tok`}
-        help="Optional, alongside the USD cap."
+        help={t("tuning.budget.itemTokensHelp")}
       >
         <NumberField
           id={`${id}-item-tok`}

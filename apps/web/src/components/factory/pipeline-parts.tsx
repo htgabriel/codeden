@@ -20,6 +20,7 @@ import type { ReactNode } from "react";
 import { InfoHint } from "@/components/common/info-hint";
 import { StatusDot } from "@/components/common/status-dot";
 import type { Tone } from "@/lib/format";
+import { i18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { FlowSignal } from "./flow-signal";
 import { LANE_HELP, reviseHelp, type StepOff, TYPE_LABEL } from "./meta";
@@ -75,11 +76,11 @@ export function Chip({
         });
   const hint = [
     w.title,
-    queued ? "Waiting for a free agent" : null,
-    w.trust === "admitted" ? "Let in by hand: a person merges it" : null,
-    w.attempts > 0 ? `Revise round ${w.attempts}` : null,
+    queued ? i18n.t("extra.chip.queued") : null,
+    w.trust === "admitted" ? i18n.t("extra.chip.admitted") : null,
+    w.attempts > 0 ? i18n.t("extra.chip.revise", { n: w.attempts }) : null,
     w.note,
-    sessionId ? "Click to open the agent's session" : "Click to open the item",
+    sessionId ? i18n.t("extra.chip.openSession") : i18n.t("extra.chip.openItem"),
   ]
     .filter(Boolean)
     .join("\n");
@@ -189,7 +190,7 @@ export function Node({
           {running && !off && (
             <>
               <FlowSignal />
-              <span className="sr-only">Active</span>
+              <span className="sr-only">{i18n.t("project.page.active")}</span>
             </>
           )}
         </span>
@@ -323,9 +324,13 @@ export function Revise({ count, off }: { count: number; off?: StepOff | null }) 
       data-off={off ? "" : undefined}
       title={off?.title}
     >
-      <RotateCcw className="size-2.5" /> Revise{count > 0 && ` · ${count}`}
+      <RotateCcw className="size-2.5" /> {i18n.t("factory.diagram.revise")}
+      {count > 0 && ` · ${count}`}
       <span title={off ? "" : undefined} className="flex">
-        <InfoHint label="Revise" className="size-3 text-current [&_svg]:size-2.5">
+        <InfoHint
+          label={i18n.t("factory.diagram.revise")}
+          className="size-3 text-current [&_svg]:size-2.5"
+        >
           {off?.revise ?? reviseHelp()}
         </InfoHint>
       </span>

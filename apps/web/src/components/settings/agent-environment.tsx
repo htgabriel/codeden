@@ -17,7 +17,7 @@ export function AgentEnvironmentSettings() {
   return (
     <SettingsSection
       title={t("prefs.agentEnv.title")}
-      description="Agents run with CI=true, so commands never wait at a prompt."
+      description={t("extra.agentEnv.description")}
       hint={t("prefs.agentEnv.description")}
     >
       {projects === undefined ? (

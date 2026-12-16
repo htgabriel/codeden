@@ -9,8 +9,6 @@ import {
   type InvestigationOutcome,
   type MergeCheckName,
   type PipelineStep,
-  REVIEWS_OFF_HELP,
-  REVIEWS_OFF_HINT,
   reviewsEnabled,
   type WorkType,
 } from "@codeden/contracts";
@@ -23,7 +21,7 @@ import { i18n } from "@/lib/i18n";
  */
 
 /** A record of `keys` whose values are read through `text` each time. */
-function textMap<K extends string>(
+export function textMap<K extends string>(
   keys: readonly K[],
   text: (key: K) => string,
 ): Record<K, string> {
@@ -241,9 +239,9 @@ export function reviewStepOff(
 ): StepOff | null {
   if (step !== "review" || type === "docs" || reviewsEnabled(tuning)) return null;
   return {
-    title: REVIEWS_OFF_HINT,
-    hint: `${REVIEWS_OFF_HINT} ${REVIEWS_OFF_HELP}`,
-    revise: `${REVIEWS_OFF_HINT} A failed CI run or merge check still goes back to the builder to fix, a few times at most.`,
+    title: i18n.t("extra.reviewsOff.hint"),
+    hint: `${i18n.t("extra.reviewsOff.hint")} ${i18n.t("extra.reviewsOff.help")}`,
+    revise: `${i18n.t("extra.reviewsOff.hint")} ${i18n.t("extra.reviewsOff.revise")}`,
   };
 }
 
@@ -280,14 +278,7 @@ export const CHECK_LABEL: Record<MergeCheckName, string> = textMap(
   (k) => i18n.t(`factory.check.${k}`),
 );
 
-export const CHECK_HELP: Record<MergeCheckName, string> = {
-  ci: "The PR's checks passed on GitHub.",
-  tests: "Tests changed with the code, or the change needs none.",
-  test_results: "The PR reports its test results (a Test results section or attached output).",
-  review:
-    "An independent reviewer session approved it (docs-only changes skip it, and so does work that reached review while reviews were off in the settings).",
-  security: "The audit command and the reviewer found no concerns.",
-  ui_evidence: "UI changes have screenshots attached.",
-  size: "Small enough for the factory.",
-  protected_paths: "Touches no protected area from the vision or the limits.",
-};
+export const CHECK_HELP: Record<MergeCheckName, string> = textMap(
+  ["ci", "tests", "test_results", "review", "security", "ui_evidence", "size", "protected_paths"],
+  (k) => i18n.t(`factory.checkHelp.${k}`),
+);

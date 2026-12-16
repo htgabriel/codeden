@@ -234,7 +234,9 @@ function AgentActingChip({ action }: { action?: BrowserAgentAction }) {
       className="mr-1 flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-status-running/40 bg-status-running/10 px-2 text-3xs font-medium text-status-running"
     >
       <Bot className="size-3" />
-      <span className="max-[380px]:sr-only">{action ? ACTION_LABEL[action] : "Agent active"}</span>
+      <span className="max-[380px]:sr-only">
+        {action ? ACTION_LABEL[action] : t("extra.browserAction.agentActive")}
+      </span>
     </span>
   );
 }

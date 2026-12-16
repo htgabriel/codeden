@@ -2,12 +2,12 @@ import { RefreshCw, Star } from "lucide-react";
 import { Fragment, type KeyboardEvent } from "react";
 import { ProviderMark } from "@/components/common/bits";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useTranslation } from "@/lib/i18n";
+import { i18n, useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { type PickerTab, reasonText } from "./logic";
 
 function tabLabel(tab: PickerTab): string {
-  if (tab.kind === "favorites") return "Favourites and recent models";
+  if (tab.kind === "favorites") return i18n.t("extra.picker.favouritesRecent");
   if (tab.lockedReason) return tab.lockedReason;
   const { availability, provider } = tab;
   if (availability.ready) return provider.displayName;
@@ -131,8 +131,8 @@ export function ProviderRail({
                   <span className="text-xs font-medium max-md:text-[11px] max-md:leading-tight text-center wrap-anywhere">
                     {tab.kind === "favorites" ? (
                       <>
-                        <span className="md:hidden">Quick picks</span>
-                        <span className="hidden md:inline">Favourites & recent</span>
+                        <span className="md:hidden">{t("extra.picker.quick")}</span>
+                        <span className="hidden md:inline">{t("extra.picker.favRecentShort")}</span>
                       </>
                     ) : (
                       tab.provider.displayName
@@ -174,7 +174,7 @@ export function ProviderRail({
               onClick={refresh.onRefresh}
               className="mt-auto flex min-h-10 w-full gap-2 md:justify-start md:px-2 pointer-coarse:min-h-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-wait"
             >
-              <span className="hidden md:inline text-xs">Refresh models</span>
+              <span className="hidden md:inline text-xs">{t("extra.picker.refresh")}</span>
               <RefreshCw className={cn("size-3.5", refresh.busy && "animate-spin")} aria-hidden />
             </button>
           </TooltipTrigger>

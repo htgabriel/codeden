@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { InfoHint } from "@/components/common/info-hint";
 import { Switch } from "@/components/ui/switch";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 /**
@@ -116,6 +117,7 @@ export function AdvancedToggle({
   /** What's inside, shown while it's closed. */
   summary: string;
 }) {
+  const { t } = useTranslation();
   return (
     <button
       type="button"
@@ -125,7 +127,7 @@ export function AdvancedToggle({
       className="flex w-full items-center gap-1.5 rounded-md py-1 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
     >
       <ChevronRight className={cn("size-3.5 transition-transform", open && "rotate-90")} />
-      Advanced settings
+      {t("extra.settings.advanced")}
       <span className="font-normal text-muted-foreground/70">{open ? "" : `· ${summary}`}</span>
     </button>
   );

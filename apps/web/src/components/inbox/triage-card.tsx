@@ -37,11 +37,11 @@ export function TriageCard({ item }: { item: InboxItem }) {
     if (start?.status === "conflict" && res.item.status !== "open") {
       // The issue's work was already running: the decision closed, nothing new started.
       const running = start.existing.find((w) => w.sessionId)?.sessionId ?? null;
-      toast.info("Already being worked on", {
-        description: "No new session started.",
+      toast.info(t("extra.triage.alreadyWorked"), {
+        description: t("extra.triage.noNewSession"),
         action: running
           ? {
-              label: "Open session",
+              label: t("triage.openSession"),
               onClick: () =>
                 void navigate({ to: "/sessions/$sessionId", params: { sessionId: running } }),
             }

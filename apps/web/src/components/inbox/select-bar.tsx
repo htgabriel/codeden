@@ -2,6 +2,7 @@ import { type InboxItem, inboxNeedsAnswer } from "@codeden/contracts";
 import { CheckCheck, ListChecks, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "@/lib/i18n";
 import { useBulkDismiss } from "./bulk-dismiss";
 
 const items = (n: number) => `${n} item${n === 1 ? "" : "s"}`;
@@ -45,6 +46,7 @@ export type InboxSelection = ReturnType<typeof useInboxSelection>;
 
 /** **Select** in the inbox header, or, while selecting, select all, the count and **Dismiss N**. */
 export function SelectBar({ selection, view }: { selection: InboxSelection; view: InboxItem[] }) {
+  const { t } = useTranslation();
   const bulk = useBulkDismiss(items, true);
   const { selecting, picked, ids } = selection;
   if (!selecting) {
@@ -54,10 +56,10 @@ export function SelectBar({ selection, view }: { selection: InboxSelection; view
         size="sm"
         variant="ghost"
         className="text-muted-foreground"
-        title="Select items to dismiss"
+        title={t("extra.select.title")}
         onClick={selection.start}
       >
-        <ListChecks /> Select
+        <ListChecks /> {t("extra.select.select")}
       </Button>
     );
   }
@@ -75,7 +77,7 @@ export function SelectBar({ selection, view }: { selection: InboxSelection; view
           }}
           onChange={(e) => selection.setPicked(new Set(e.target.checked ? ids : []))}
         />
-        {n > 0 ? `${n} selected` : "Select all"}
+        {n > 0 ? t("extra.select.selected", { n }) : t("extra.select.all")}
       </label>
       <Button
         size="sm"
@@ -87,13 +89,13 @@ export function SelectBar({ selection, view }: { selection: InboxSelection; view
           )
         }
       >
-        <CheckCheck /> Dismiss {n > 0 ? n : ""}
+        <CheckCheck /> {t("inbox.actions.dismiss")} {n > 0 ? n : ""}
       </Button>
       <Button
         size="icon-sm"
         variant="ghost"
-        aria-label="Stop selecting"
-        title="Stop selecting"
+        aria-label={t("extra.select.stop")}
+        title={t("extra.select.stop")}
         onClick={selection.stop}
       >
         <X />

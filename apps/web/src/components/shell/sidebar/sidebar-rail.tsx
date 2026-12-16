@@ -67,7 +67,11 @@ export function SidebarRail({ onExpand }: { onExpand?: () => void } = {}) {
         </RailItem>
         <NewSessionAction rail />
         <RailItem label={t("shell.rail.searchTooltip")}>
-          <button type="button" onClick={() => openPalette(true)} aria-label="Search">
+          <button
+            type="button"
+            onClick={() => openPalette(true)}
+            aria-label={t("shell.rail.search")}
+          >
             <Search className="size-4" />
           </button>
         </RailItem>

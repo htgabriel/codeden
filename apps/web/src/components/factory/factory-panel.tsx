@@ -167,19 +167,19 @@ export function FactoryPanel({ project }: { project: Project }) {
           )}
           <FactoryRunButtons f={f} stopped={stopped} />
           <IconAction
-            label="Digest"
-            hint="Write today's digest to your inbox: what shipped, what was rejected, what waits on you."
+            label={t("project.factoryPanel.digest")}
+            hint={t("extra.factoryPanel.digestHint")}
             onClick={() => digest.mutate()}
             disabled={digest.isPending}
           >
             <Newspaper />
           </IconAction>
-          <IconAction label="Factory settings" onClick={() => setLimitsOpen(true)}>
+          <IconAction label={t("extra.factoryPanel.settings")} onClick={() => setLimitsOpen(true)}>
             <SlidersHorizontal />
           </IconAction>
           <IconAction
             label={t("project.page.vision")}
-            hint="The vision the factory builds toward"
+            hint={t("extra.factoryPanel.visionHint")}
             asChild
           >
             <Link to="/projects/$projectId/vision" params={{ projectId }}>
@@ -202,7 +202,7 @@ export function FactoryPanel({ project }: { project: Project }) {
             role="status"
             className="rounded-lg border border-status-waiting/30 bg-status-waiting/[0.06] px-3 py-2 text-xs"
           >
-            <strong>Factory needs attention</strong> · {f.stallReason}
+            <strong>{t("extra.factoryPanel.attention")}</strong> · {f.stallReason}
           </p>
         )}
         {(f.globalKillSwitch || f.pausedReason || !f.visionExists) && (

@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useFactoryStepTimes } from "@/lib/factory";
+import { i18n, useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { TYPE_LABEL } from "./meta";
 import {
@@ -33,24 +34,24 @@ const PIPELINES: Array<{ id: WorkType; label: string }> = [
   { id: "docs", label: "Docs" },
 ];
 
-const RANGES: Array<{ id: StepTimeRange; label: string }> = [
-  { id: "7d", label: "7 days" },
-  { id: "30d", label: "30 days" },
-  { id: "all", label: "All time" },
+const RANGES = (): Array<{ id: StepTimeRange; label: string }> => [
+  { id: "7d", label: i18n.t("tuning.times.range.7d") },
+  { id: "30d", label: i18n.t("tuning.times.range.30d") },
+  { id: "all", label: i18n.t("tuning.times.range.all") },
 ];
 
 type Measure = "elapsed" | "agent";
 
-const MEASURES: Array<{ id: Measure; label: string }> = [
-  { id: "elapsed", label: "Elapsed" },
-  { id: "agent", label: "Agent time" },
+const MEASURES = (): Array<{ id: Measure; label: string }> => [
+  { id: "elapsed", label: i18n.t("tuning.times.elapsed") },
+  { id: "agent", label: i18n.t("tuning.times.agent") },
 ];
 
-const RANGE_TEXT: Record<StepTimeRange, string> = {
-  "7d": "in the last 7 days",
-  "30d": "in the last 30 days",
-  all: "yet",
-};
+const RANGE_TEXT = {
+  "7d": "tuning.times.rangeText.7d",
+  "30d": "tuning.times.rangeText.30d",
+  all: "tuning.times.rangeText.all",
+} as const satisfies Record<StepTimeRange, string>;
 
 /**
  * Time per step (§10.1): where the factory's time goes in each pipeline, from waiting for an
@@ -58,6 +59,7 @@ const RANGE_TEXT: Record<StepTimeRange, string> = {
  * open, like the scorecard beside it.
  */
 export function StepTimesCard({ projectId }: { projectId: string }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<WorkType>("bug");
   const [range, setRange] = useState<StepTimeRange>("30d");
@@ -73,37 +75,50 @@ export function StepTimesCard({ projectId }: { projectId: string }) {
     >
       <summary className="flex cursor-pointer items-center gap-2 px-3 py-1.5 font-medium text-muted-foreground">
         <Timer className="size-3.5" aria-hidden />
-        Time per step
+        {t("tuning.times.title")}
         <span className="min-w-0 truncate font-normal text-muted-foreground/80">
-          · where the time goes in each pipeline, from waiting for an agent to the merge
+          {t("tuning.times.subtitle")}
         </span>
       </summary>
       {open && (
         <div className="space-y-2 border-t border-border p-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Segmented label="Pipeline" value={type} options={PIPELINES} onChange={setType} />
-            <Segmented label="Range" value={range} options={RANGES} onChange={setRange} />
-            <Segmented label="Time" value={measure} options={MEASURES} onChange={setMeasure} />
+            <Segmented
+              label={t("tuning.times.pipeline")}
+              value={type}
+              options={PIPELINES}
+              onChange={setType}
+            />
+            <Segmented
+              label={t("tuning.times.rangeLabel")}
+              value={range}
+              options={RANGES()}
+              onChange={setRange}
+            />
+            <Segmented
+              label={t("tuning.times.time")}
+              value={measure}
+              options={MEASURES()}
+              onChange={setMeasure}
+            />
           </div>
           {error ? (
             <p className="py-4 text-center text-3xs text-status-failed">
-              Couldn't load the time per step: {error.message}
+              {t("tuning.times.error", { message: error.message })}
             </p>
           ) : !data || data.range !== range || !pipeline ? (
             <Skeleton className="h-24 w-full rounded-md" />
           ) : pipeline.items === 0 ? (
             <p className="py-4 text-center text-3xs text-muted-foreground/70">
-              No {TYPE_LABEL[type].toLowerCase()} work {RANGE_TEXT[range]}.
+              {t("tuning.times.none", {
+                type: TYPE_LABEL[type].toLowerCase(),
+                range: t(RANGE_TEXT[range]),
+              })}
             </p>
           ) : (
             <StepTimesTable pipeline={pipeline} measure={measure} />
           )}
-          <p className="px-1 text-3xs text-muted-foreground/80">
-            Elapsed is the time from entering a step to leaving it; agent time is the time the
-            item's agents were working during it. Each item counts once per step, however often it
-            came back. Time before the range isn't counted, and a step still under way counts until
-            now. Items from before the factory had pipelines aren't counted.
-          </p>
+          <p className="px-1 text-3xs text-muted-foreground/80">{t("tuning.times.note")}</p>
         </div>
       )}
     </details>
@@ -117,27 +132,37 @@ function StepTimesTable({
   pipeline: FactoryPipelineStepTimes;
   measure: Measure;
 }) {
+  const { t } = useTranslation();
   const max = Math.max(0, ...pipeline.steps.map((s) => s.elapsed.totalMs));
-  const name = measure === "elapsed" ? "Elapsed" : "Agent time";
+  const name = measure === "elapsed" ? t("tuning.times.elapsed") : t("tuning.times.agent");
   return (
     <Table className="text-xs" data-testid="factory-step-times-table">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
-          <TableHead className="h-8 text-2xs">Step</TableHead>
+          <TableHead className="h-8 text-2xs">{t("tuning.times.step")}</TableHead>
           <TableHead className="h-8 w-[30%] text-2xs">
             <Legend />
           </TableHead>
-          <TableHead className="h-8 text-right text-2xs" title="Items that spent time in the step">
-            Items
+          <TableHead className="h-8 text-right text-2xs" title={t("tuning.times.itemsTitle")}>
+            {t("tuning.times.items")}
           </TableHead>
-          <TableHead className="h-8 text-right text-2xs" title={`${name}, all items together`}>
-            Total
+          <TableHead
+            className="h-8 text-right text-2xs"
+            title={t("tuning.times.totalTitle", { name })}
+          >
+            {t("tuning.times.total")}
           </TableHead>
-          <TableHead className="h-8 text-right text-2xs" title={`${name} per item`}>
-            Average
+          <TableHead
+            className="h-8 text-right text-2xs"
+            title={t("tuning.times.averageTitle", { name })}
+          >
+            {t("tuning.times.average")}
           </TableHead>
-          <TableHead className="h-8 text-right text-2xs" title={`${name} of the middle item`}>
-            Median
+          <TableHead
+            className="h-8 text-right text-2xs"
+            title={t("tuning.times.medianTitle", { name })}
+          >
+            {t("tuning.times.median")}
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -151,12 +176,13 @@ function StepTimesTable({
 }
 
 function StepRow(props: { step: FactoryStepTime; type: WorkType; measure: Measure; max: number }) {
+  const { t } = useTranslation();
   const { step: s, type, measure, max } = props;
   const shown = measure === "elapsed" ? s.elapsed : s.agent;
   const none = s.items === 0;
   const title = none
-    ? "No item spent time in this step in the range"
-    : `${durationsTitle("Elapsed", s.elapsed)}\n${durationsTitle("Agent time", s.agent)}`;
+    ? t("tuning.times.noItem")
+    : `${durationsTitle(t("tuning.times.elapsed"), s.elapsed)}\n${durationsTitle(t("tuning.times.agent"), s.agent)}`;
   return (
     <TableRow data-testid="factory-step-time-row" data-step={s.step}>
       <TableCell className="py-1.5" title={TIME_STEP_HELP[s.step]}>
@@ -170,10 +196,12 @@ function StepRow(props: { step: FactoryStepTime; type: WorkType; measure: Measur
           agent={barPercent(Math.min(s.agent.totalMs, s.elapsed.totalMs), max)}
         />
       </TableCell>
-      <Num title={s.current > 0 ? `${s.current} in this step now` : undefined}>
+      <Num title={s.current > 0 ? t("tuning.times.nowTitle", { n: s.current }) : undefined}>
         {s.items}
         {s.current > 0 && (
-          <span className="text-2xs text-muted-foreground"> · {s.current} now</span>
+          <span className="text-2xs text-muted-foreground">
+            {t("tuning.times.now", { n: s.current })}
+          </span>
         )}
       </Num>
       <Num>{none ? "—" : stepDuration(shown.totalMs)}</Num>
@@ -200,13 +228,14 @@ export function Bar({ elapsed, agent }: { elapsed: number; agent: number }) {
 }
 
 function Legend() {
+  const { t } = useTranslation();
   return (
     <span className="flex items-center gap-3 font-normal text-muted-foreground">
       <span className="flex items-center gap-1">
-        <span className="size-2 rounded-full bg-status-running/35" /> Elapsed
+        <span className="size-2 rounded-full bg-status-running/35" /> {t("tuning.times.elapsed")}
       </span>
       <span className="flex items-center gap-1">
-        <span className="size-2 rounded-full bg-status-running" /> Agent working
+        <span className="size-2 rounded-full bg-status-running" /> {t("tuning.times.agentWorking")}
       </span>
     </span>
   );

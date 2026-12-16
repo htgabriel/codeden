@@ -45,14 +45,11 @@ export function ProjectExecution({ project }: { project: Project }) {
             {current !== "local" && <ExperimentalBadge />}
           </div>
           <div className="mt-0.5 text-2xs leading-relaxed text-muted-foreground">
-            {current !== "local" ? (
-              <>
-                Each task gets a private clone on {current === "docker" ? "Docker" : "Upstash Box"}.
-                Configure provider credentials on the server. Pausing retains the disk.
-              </>
-            ) : (
-              <>{t("project.execution.localHelp")}</>
-            )}
+            {current !== "local"
+              ? t("extra.execution.remoteHelp", {
+                  backend: current === "docker" ? "Docker" : "Upstash Box",
+                })
+              : t("project.execution.localHelp")}
           </div>
         </div>
         <Segmented<ProjectExecutionBackend>

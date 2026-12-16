@@ -22,7 +22,7 @@ export type ScoutDraft = Pick<
 export function backlogHelp(minBacklog: number): string {
   return minBacklog === 0
     ? i18n.t("factory.scoutTuning.backlogOff")
-    : `The scout starts a scheduled round only when ${queueLow(minBacklog)} for classification or a free agent. Issues waiting on dependencies do not count. 0 turns scheduled rounds off: then only Run scout now starts one.`;
+    : i18n.t("tuning.scout.backlogOn", { low: queueLow(minBacklog) });
 }
 
 /** "fewer than 3 issues wait", or "no issue waits" for a threshold of 1. */
@@ -48,16 +48,16 @@ export function ScoutTuning<T extends ScoutDraft>({
   return (
     <FactoryGroup
       title={t("factory.badge.scout")}
-      description="Reviews the app against your vision when the queue runs low, and files the work worth doing."
+      description={t("tuning.scout.description")}
       testId="scout-tuning"
     >
       <FactoryRow
-        label="Look for work when fewer than"
+        label={t("tuning.scout.lookWhen")}
         htmlFor={`${id}-backlog`}
         help={
           tuning.minBacklog === 0
-            ? "0: only Run scout now starts a round."
-            : `issue${tuning.minBacklog === 1 ? "" : "s"} wait for an agent.`
+            ? t("tuning.scout.lookOff")
+            : t("tuning.scout.lookHelp", { count: tuning.minBacklog })
         }
         hint={backlogHelp(tuning.minBacklog)}
       >
@@ -70,10 +70,15 @@ export function ScoutTuning<T extends ScoutDraft>({
         />
       </FactoryRow>
       <FactoryRow
-        label="Review interval (hours)"
+        label={t("tuning.scout.interval")}
         htmlFor={`${id}-every`}
-        help="How long to wait after an empty round."
-        hint={`After an empty round the scout waits this long. It can refill a low backlog sooner after filing work or a merge. ${tuning.minBacklog === 0 ? "Scheduled rounds are off while the threshold is 0." : `It also waits until ${queueLow(tuning.minBacklog)}.`}`}
+        help={t("tuning.scout.intervalHelp")}
+        hint={t("tuning.scout.intervalHint", {
+          rest:
+            tuning.minBacklog === 0
+              ? t("tuning.scout.intervalOff")
+              : t("tuning.scout.intervalWaits", { low: queueLow(tuning.minBacklog) }),
+        })}
       >
         <NumberField
           id={`${id}-every`}
@@ -84,10 +89,10 @@ export function ScoutTuning<T extends ScoutDraft>({
         />
       </FactoryRow>
       <FactoryRow
-        label="Issues per round"
+        label={t("factory.scoutTuning.issues")}
         htmlFor={`${id}-issues`}
-        help="The most it files at once; often fewer."
-        hint="The most issues the scout files from one round. It files only what is most worth doing, so a round can file fewer or none."
+        help={t("tuning.scout.issuesHelp")}
+        hint={t("factory.scoutTuning.issuesHint")}
       >
         <NumberField
           id={`${id}-issues`}
@@ -98,9 +103,9 @@ export function ScoutTuning<T extends ScoutDraft>({
         />
       </FactoryRow>
       <FactoryRow
-        label="Review areas per round"
+        label={t("factory.scoutTuning.areas")}
         htmlFor={`${id}-areas`}
-        help="Focused reviewers, such as security or UX. 0: none."
+        help={t("tuning.scout.areasHelp")}
         hint={reviewAreasHelp()}
       >
         <NumberField
@@ -113,15 +118,15 @@ export function ScoutTuning<T extends ScoutDraft>({
         />
       </FactoryRow>
       <AgentPicker
-        label="Scout agent"
-        help="Runs the scout and its area reviewers."
-        hint="Runs the scout and its area reviewers, long-lived agents that read a lot of code each round. Automatic: the project's provider. A scout or area reviewer on another provider or model starts afresh at its next round."
+        label={t("tuning.scout.agent")}
+        help={t("tuning.scout.agentHelp")}
+        hint={t("factory.scoutTuning.agentHint")}
         projectId={projectId}
-        autoDescription="Automatic: the project's provider"
+        autoDescription={t("tuning.autoProvider")}
         provider={tuning.scoutProvider}
         model={tuning.scoutModel}
         speed={tuning.scoutSpeed}
-        meanwhile="the scout starts on another available provider"
+        meanwhile={t("factory.scoutTuning.agentMeanwhile")}
         onChange={(scoutProvider, scoutModel, _effort, scoutSpeed) =>
           onChange({ ...tuning, scoutProvider, scoutModel, scoutSpeed })
         }

@@ -22,12 +22,17 @@ function changeSummary(patch: UpdateSessionRequest, t: TFunction): string {
       ? t("orchestrator.sessionOptions.planOn")
       : t("orchestrator.sessionOptions.planOffSummary");
   }
-  if (patch.autonomy !== undefined) return `Permissions: ${AUTONOMY[patch.autonomy].label}`;
+  if (patch.autonomy !== undefined)
+    return t("orchestrator.sessionOptions.permissions", { level: AUTONOMY[patch.autonomy].label });
   if (patch.speed !== undefined)
-    return patch.model !== undefined ? "Model and speed changed" : "Speed changed";
+    return patch.model !== undefined
+      ? t("extra.sessionOptions.modelSpeed")
+      : t("extra.sessionOptions.speed");
   if (patch.model !== undefined && patch.effort !== undefined)
     return t("orchestrator.sessionOptions.modelAndEffort");
-  return patch.model !== undefined ? "Model changed" : t("orchestrator.sessionOptions.effort");
+  return patch.model !== undefined
+    ? t("orchestrator.sessionOptions.model")
+    : t("orchestrator.sessionOptions.effort");
 }
 
 /**

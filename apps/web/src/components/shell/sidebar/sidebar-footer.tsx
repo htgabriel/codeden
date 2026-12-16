@@ -43,6 +43,7 @@ function IconButton({
 
 /** Use the same enabled providers and sign-in checks as the picker. */
 function ProviderStatus({ count }: { count: number }) {
+  const { t } = useTranslation();
   const { data } = useSetupStatus({ staleTime: 60_000 });
   const disabled = useSnapshotData((s) => s.settings.providers.disabled, []);
   const runner = useConnectionStore((s) => s.runner);
@@ -50,21 +51,21 @@ function ProviderStatus({ count }: { count: number }) {
   const enabled = (runner?.providers ?? []).filter((p) => !disabled.includes(p.id));
   const ready = enabled.filter((p) => providerAvailability(p.id, data?.checks).ready);
   const summary = !connected
-    ? "Offline"
+    ? t("extra.providers.offline")
     : data
-      ? `${ready.length}/${enabled.length} ready`
-      : `${enabled.length} enabled`;
+      ? t("extra.providers.ready", { ready: ready.length, total: enabled.length })
+      : t("extra.providers.enabled", { n: enabled.length });
   return (
     <Link
       to="/settings/$section"
       params={{ section: "providers" }}
       className="mx-3 flex min-h-9 shrink-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium hover:bg-sidebar-accent pointer-coarse:min-h-11"
     >
-      <Blocks className="size-4 text-muted-foreground" /> Providers
+      <Blocks className="size-4 text-muted-foreground" /> {t("settings.sections.providers")}
       <span className="ml-auto text-xs text-muted-foreground">{summary}</span>
       {count > 0 && (
         <span className="ml-auto text-xs text-status-waiting">
-          {count} update{count === 1 ? "" : "s"}
+          {t("extra.providers.updates", { count })}
         </span>
       )}
     </Link>
@@ -141,11 +142,7 @@ export function SidebarFooter({ compact = false }: { compact?: boolean }) {
               variant="ghost"
               size="icon-sm"
               className="text-muted-foreground"
-              aria-label={
-                count
-                  ? `Settings · ${count} CLI update${count === 1 ? "" : "s"} available`
-                  : t("common.settings")
-              }
+              aria-label={count ? t("extra.sidebar.cliUpdates", { count }) : t("common.settings")}
               asChild
             >
               <Link to="/settings/$section" params={{ section: "general" }} className="relative">
@@ -160,7 +157,7 @@ export function SidebarFooter({ compact = false }: { compact?: boolean }) {
             </Button>
           </TooltipTrigger>
           <TooltipContent>
-            {count ? "Settings · CLI updates in Providers" : t("common.settings")}
+            {count ? t("extra.sidebar.cliUpdatesTip") : t("common.settings")}
           </TooltipContent>
         </Tooltip>
       </div>

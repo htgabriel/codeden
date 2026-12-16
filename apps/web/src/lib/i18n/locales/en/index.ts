@@ -1,5 +1,6 @@
 import { automations } from "./automations";
 import { core } from "./core";
+import { extra } from "./extra";
 import { factory } from "./factory";
 import { factoryView } from "./factoryView";
 import { inbox } from "./inbox";
@@ -10,6 +11,8 @@ import { prefs } from "./prefs";
 import { project } from "./project";
 import { session } from "./session";
 import { shell } from "./shell";
+import { storage } from "./storage";
+import { tuning } from "./tuning";
 import { workbench } from "./workbench";
 
 /**
@@ -32,6 +35,9 @@ export const en = {
   shell,
   pages,
   messages,
+  extra,
+  tuning,
+  storage,
 } as const;
 
 /** The shape every other catalog must match: same keys, any strings. */

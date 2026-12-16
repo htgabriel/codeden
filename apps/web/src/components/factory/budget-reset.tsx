@@ -15,6 +15,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useClient } from "@/lib/api";
 import { factoryKeys } from "@/lib/factory";
+import { useTranslation } from "@/lib/i18n";
 
 /**
  * **Reset budget** (§10.1), with a confirmation: today's spend so far stops counting toward
@@ -32,6 +33,7 @@ export function ResetBudgetButton({
   link?: boolean;
   size?: "xs" | "sm";
 }) {
+  const { t } = useTranslation();
   const client = useClient();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -40,9 +42,11 @@ export function ResetBudgetButton({
     onSuccess: (status) => {
       queryClient.setQueryData(factoryKeys.status(projectId), status);
       void queryClient.invalidateQueries({ queryKey: factoryKeys.all });
-      toast.success("Budget reset", { description: "Today's budget counts again from now." });
+      toast.success(t("extra.budgetReset.done"), {
+        description: t("extra.budgetReset.doneHelp"),
+      });
     },
-    onError: (e) => toast.error("Couldn't reset the budget", { description: e.message }),
+    onError: (e) => toast.error(t("extra.budgetReset.failed"), { description: e.message }),
   });
 
   return (
@@ -53,10 +57,10 @@ export function ResetBudgetButton({
           className="text-3xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50"
           onClick={() => setOpen(true)}
           disabled={reset.isPending}
-          title="Count today's budget again from now"
+          title={t("extra.budgetReset.linkTitle")}
           data-testid="factory-budget-reset"
         >
-          Reset
+          {t("extra.budgetReset.reset")}
         </button>
       ) : (
         <Button
@@ -66,22 +70,20 @@ export function ResetBudgetButton({
           disabled={reset.isPending}
           data-testid="factory-budget-reset"
         >
-          <RotateCcw /> Reset budget
+          <RotateCcw /> {t("extra.budgetReset.button")}
         </Button>
       )}
       <AlertDialog open={open} onOpenChange={setOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Count today's budget again from now?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Today's spend stays in Usage. What the factory spent so far today stops counting
-              toward today's limit, so it can spend up to the daily budget again before the day
-              ends. A loop paused for the budget runs again.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("extra.budgetReset.confirmTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("extra.budgetReset.confirmBody")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => reset.mutate()}>Reset budget</AlertDialogAction>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => reset.mutate()}>
+              {t("extra.budgetReset.button")}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

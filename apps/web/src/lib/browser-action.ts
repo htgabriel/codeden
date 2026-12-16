@@ -1,19 +1,24 @@
 import type { BrowserAgentAction } from "@codeden/contracts";
+import { textMap } from "@/components/factory/meta";
+import { i18n } from "@/lib/i18n";
 
-export const ACTION_LABEL: Record<BrowserAgentAction, string> = {
-  navigate: "Navigating",
-  snapshot: "Reading page",
-  screenshot: "Taking screenshot",
-  click: "Clicking",
-  hover: "Hovering",
-  drag: "Dragging",
-  scroll: "Scrolling",
-  type: "Typing",
-  press: "Pressing a key",
-  select: "Selecting",
-  upload: "Uploading",
-  dialog: "Handling dialog",
-  wait: "Waiting",
-  evaluate: "Running script",
-  logs: "Reading logs",
-};
+export const ACTION_LABEL: Record<BrowserAgentAction, string> = textMap(
+  [
+    "navigate",
+    "snapshot",
+    "screenshot",
+    "click",
+    "hover",
+    "drag",
+    "scroll",
+    "type",
+    "press",
+    "select",
+    "upload",
+    "dialog",
+    "wait",
+    "evaluate",
+    "logs",
+  ],
+  (k) => i18n.t(`extra.browserAction.${k}`),
+);

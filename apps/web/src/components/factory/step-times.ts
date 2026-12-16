@@ -1,6 +1,7 @@
 import type { StepDurations, TimedStep, WorkType } from "@codeden/contracts";
 import { shortDuration } from "@/components/factory-view/view-stats";
-import { stepLabel } from "./meta";
+import { i18n } from "@/lib/i18n";
+import { stepLabel, textMap } from "./meta";
 
 /**
  * Time per step as the factory panel and the item page show it (§10.1): each step's name in its
@@ -11,32 +12,22 @@ import { stepLabel } from "./meta";
 export function timeStepLabel(step: TimedStep, type: WorkType | null): string {
   switch (step) {
     case "revise":
-      return "Revise rounds";
+      return i18n.t("tuning.steps.revise");
     case "checks":
-      return "Waiting for CI and checks";
+      return i18n.t("tuning.steps.checks");
     // The diagram calls the docs pipeline's review node "Checks": that is `checks` here.
     case "review":
-      return type === "docs" ? "Review" : stepLabel("review", type);
+      return type === "docs" ? i18n.t("tuning.steps.review") : stepLabel("review", type);
     default:
       return stepLabel(step, type);
   }
 }
 
 /** What each step's time covers (the row's hover). */
-export const TIME_STEP_HELP: Record<TimedStep, string> = {
-  queued: "Waiting in the queue for a free agent.",
-  reproduce: "An agent reproduces the bug with a failing test or probe.",
-  analyze:
-    "An agent checks the feature and writes its spec. With spec approval on, the time the spec waits for you counts here too.",
-  implement: "The builder makes the change and opens a pull request.",
-  review:
-    "The pull request waits for the independent reviewer's verdict, or its re-check of new commits. Docs-only changes, and any change when the review is turned off, skip it.",
-  revise:
-    "Back with the builder after a failed review or merge check, waiting for a free agent included, until the fix is back for review.",
-  checks: "The review passed or was skipped; the other merge checks, mostly CI, are still running.",
-  merge:
-    "Every check passed: in the merge queue or waiting for you to merge, escalated work included, then watching CI on the default branch after an automatic merge.",
-};
+export const TIME_STEP_HELP: Record<TimedStep, string> = textMap(
+  ["queued", "reproduce", "analyze", "implement", "review", "revise", "checks", "merge"],
+  (k) => i18n.t(`tuning.stepHelp.${k}`),
+);
 
 /** "45m", "5h 20m", "2.5d"; "<1m" under a minute, "0m" for none, "—" without items. */
 export function stepDuration(ms: number | null): string {
@@ -48,7 +39,12 @@ export function stepDuration(ms: number | null): string {
 
 /** "Total 5h · average 1h 15m · median 50m". */
 export function durationsTitle(kind: string, d: StepDurations): string {
-  return `${kind}: total ${stepDuration(d.totalMs)} · average ${stepDuration(d.averageMs)} · median ${stepDuration(d.medianMs)}`;
+  return i18n.t("tuning.durations", {
+    kind,
+    total: stepDuration(d.totalMs),
+    average: stepDuration(d.averageMs),
+    median: stepDuration(d.medianMs),
+  });
 }
 
 /** Share of `max` in percent for a bar (0 when there is nothing to compare with). */

@@ -103,17 +103,20 @@ const SLOW_MS = 1_500;
  * 0.1 s per phrase`, or null before it has been checked.
  */
 export function modelRunsOnText(model: LocalSttModel): string | null {
-  if (model.checking) return "Checking the graphics card…";
+  const t = i18n.t;
+  if (model.checking) return t("extra.whisper.checking");
   const p = model.performance;
   if (!p) return null;
   const where =
     p.processor === "gpu"
-      ? `Runs on ${p.device ?? "the graphics card"}`
-      : `Runs on the processor${p.reason ? ` (${p.reason})` : ""}`;
+      ? t("extra.whisper.runsOnGpu", { device: p.device ?? t("extra.whisper.theGpu") })
+      : p.reason
+        ? t("extra.whisper.runsOnCpuReason", { reason: p.reason })
+        : t("extra.whisper.runsOnCpu");
   if (p.testMs === null) return where;
   const seconds = Math.max(0.1, Math.round(p.testMs / 100) / 10);
-  const slow = p.testMs > SLOW_MS ? " · slow here, a smaller model is faster" : "";
-  return `${where} · about ${seconds} s per phrase${slow}`;
+  const slow = p.testMs > SLOW_MS ? t("extra.whisper.slow") : "";
+  return t("extra.whisper.speed", { where, seconds, slow });
 }
 
 /** The model picker: name, download size, speed and accuracy hint, and whether it is on disk. */

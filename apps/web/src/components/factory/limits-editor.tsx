@@ -122,13 +122,13 @@ export function LimitsEditor({
   const [advanced, setAdvanced] = useState(false);
   return (
     <div className="space-y-5" data-testid="limits-editor">
-      <FactoryGroup title="Basics" description="Most projects only need these.">
+      <FactoryGroup title={t("tuning.basics")} description={t("tuning.basicsHelp")}>
         <DailyBudgetRow limits={limits} onChange={onChange} />
         <FactoryRow
           label={t("factory.limits.agentsAtOnce")}
           htmlFor={`${id}-conc`}
-          help="How many agents work at the same time."
-          hint="The pool that builders, reviewers and the scout share."
+          help={t("tuning.agentsHelp")}
+          hint={t("tuning.agentsHint")}
         >
           <NumberField
             id={`${id}-conc`}
@@ -139,30 +139,30 @@ export function LimitsEditor({
           />
         </FactoryRow>
         <SwitchRow
-          label="Merge automatically"
-          help={
-            limits.autoMerge
-              ? "Merges a pull request once every check passes."
-              : "Off: every pull request waits for you. Best to start."
-          }
-          hint="With it on, the factory merges a pull request by itself once every check passes. Work let in from an untrusted author always waits for you."
+          label={t("factory.limits.autoMergeAria")}
+          help={limits.autoMerge ? t("tuning.autoMergeOn") : t("tuning.autoMergeOff")}
+          hint={t("tuning.autoMergeHint")}
           checked={limits.autoMerge}
           onChange={(autoMerge) => onChange({ ...limits, autoMerge })}
         />
         {!dark && tuning && onTuningChange && (
           <SwitchRow
-            label="Approve specs before building"
-            help="A feature waits for your OK on its plan."
-            hint="A feature stops after Analyze until you approve its spec or ask for changes, so a misunderstood request costs a short spec instead of a build and a review. Off: the agent builds its spec at once. A dark factory never waits, so it skips this."
+            label={t("factory.limits.specApproval")}
+            help={t("tuning.specApprovalShort")}
+            hint={t("factory.limits.specApprovalHelp")}
             checked={tuning.specApproval}
             onChange={(specApproval) => onTuningChange({ ...tuning, specApproval })}
           />
         )}
         <FactoryRow
-          label="Trusted authors"
+          label={t("factory.limits.trusted")}
           htmlFor={`${id}-authors`}
-          help={`Only their issues are picked up${githubLogin ? `, plus @${githubLogin}` : ""}. One GitHub login per line.`}
-          hint="The factory only takes on issues these people open, plus the account CodeDen uses on GitHub. On a public repository anyone can open an issue: everyone else's are ignored until you let one in."
+          help={
+            githubLogin
+              ? t("tuning.trustedHelpLogin", { login: githubLogin })
+              : t("tuning.trustedHelp")
+          }
+          hint={t("tuning.trustedHint")}
           stacked
         >
           <Textarea
@@ -178,12 +178,12 @@ export function LimitsEditor({
         </FactoryRow>
       </FactoryGroup>
 
-      <FactoryGroup title="Safety" description="Keep the factory in bounds.">
+      <FactoryGroup title={t("tuning.safety")} description={t("tuning.safetyHelp")}>
         <FactoryRow
-          label="Protected paths"
+          label={t("factory.limits.protectedPaths")}
           htmlFor={`${id}-paths`}
-          help="Changes here always come to you. One pattern per line."
-          hint="Glob patterns, on top of the vision's protected areas. A pull request that touches one always waits for you."
+          help={t("tuning.protectedPathsShort")}
+          hint={t("tuning.protectedPathsHint")}
           stacked
         >
           <Textarea
@@ -203,16 +203,16 @@ export function LimitsEditor({
           />
         </FactoryRow>
         <SwitchRow
-          label="Allow deploy and release changes"
-          help="Off: workflows, Dockerfiles and hosting files are protected."
+          label={t("factory.limits.allowDeploys")}
+          help={t("tuning.allowDeploysHelp")}
           checked={limits.allowDeploys}
           onChange={(allowDeploys) => onChange({ ...limits, allowDeploys })}
         />
         <FactoryRow
-          label="Pause after failures in a row"
+          label={t("tuning.pauseAfter")}
           htmlFor={`${id}-fails`}
-          help="Stops a broken setup from spending."
-          hint="The factory pauses after this many failed merge checks or reverts in a row. Resume it from the factory panel."
+          help={t("tuning.pauseAfterHelp")}
+          hint={t("tuning.pauseAfterHint")}
         >
           <NumberField
             id={`${id}-fails`}
@@ -226,9 +226,9 @@ export function LimitsEditor({
         </FactoryRow>
         {limits.autoMerge && (
           <FactoryRow
-            label="Automatic merges per day"
+            label={t("tuning.mergesPerDay")}
             htmlFor={`${id}-merges`}
-            help="After that, merges wait for tomorrow."
+            help={t("tuning.mergesPerDayHelp")}
           >
             <NumberField
               id={`${id}-merges`}
@@ -252,7 +252,7 @@ export function LimitsEditor({
         <AdvancedToggle
           open={advanced}
           onToggle={setAdvanced}
-          summary={`spending, merging, reviews, agents${dark ? ", the scout" : ""}`}
+          summary={dark ? t("tuning.advancedSummaryDark") : t("tuning.advancedSummary")}
         />
         {advanced && (
           <AdvancedSettings

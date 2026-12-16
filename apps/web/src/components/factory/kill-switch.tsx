@@ -157,7 +157,7 @@ export function KillSwitchButton({
       >
         <Power />{" "}
         <span className={compact ? "sr-only sm:not-sr-only" : undefined}>
-          {global ? t("factory.kill.releaseGlobal") : "Release kill switch"}
+          {global ? t("factory.kill.releaseGlobal") : t("factory.kill.release")}
         </span>
       </Button>
     );

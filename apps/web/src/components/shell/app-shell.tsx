@@ -103,7 +103,7 @@ export function AppShell() {
             className="flex shrink-0 items-center justify-center gap-2 border-b bg-sidebar px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <Minimize2 className="size-3.5" />
-            Exit focus <Hotkey keys="Alt Shift F" />
+            {t("extra.viewHeader.exitFocus")} <Hotkey keys="Alt Shift F" />
           </button>
         )}
         <div className="flex min-h-0 flex-1 flex-col">

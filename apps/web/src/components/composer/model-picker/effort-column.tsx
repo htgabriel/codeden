@@ -70,7 +70,7 @@ export function EffortColumn({
     >
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-2 border-b border-border px-3 py-2 text-xs">
         <span className="font-medium text-muted-foreground">
-          {offerEffort ? t("workbench.picker.effortTitle") : "Model"}
+          {offerEffort ? t("workbench.picker.effortTitle") : t("prefs.utility.model")}
         </span>
         <span className="min-w-0 wrap-anywhere text-xs text-foreground">{modelLabel}</span>
       </div>
@@ -119,18 +119,18 @@ export function EffortColumn({
       {speeds.length > 0 && (
         <div className="mt-auto space-y-1.5 border-t border-border p-2">
           <div className="flex items-center justify-between px-1 text-2xs text-muted-foreground">
-            <span>Speed</span>
+            <span>{t("extra.speed.label")}</span>
             <button
               type="button"
-              title="Use the provider’s own speed"
+              title={t("extra.speed.providerDefault")}
               className="cursor-pointer rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => onSpeed(null)}
             >
               {speed === null || speed === undefined
-                ? "Default"
+                ? t("workbench.picker.default")
                 : speed === "standard"
-                  ? "Standard · Reset"
-                  : "Reset"}
+                  ? t("extra.speed.standardReset")
+                  : t("extra.speed.reset")}
             </button>
           </div>
           {speeds
@@ -143,7 +143,7 @@ export function EffortColumn({
                   data-speed
                   type="button"
                   aria-pressed={active}
-                  title={tier.description ?? "Higher speeds may cost more"}
+                  title={tier.description ?? t("extra.speed.higherCost")}
                   className={cn(
                     "flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                     active
@@ -180,7 +180,7 @@ export function EffortColumn({
               );
             })}
           <p className="px-1 text-2xs leading-snug text-muted-foreground">
-            Faster speeds may cost more.
+            {t("extra.speed.fasterCost")}
           </p>
         </div>
       )}

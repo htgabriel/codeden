@@ -106,27 +106,35 @@ export function ProjectPage({
         actions={
           <>
             {factory && (
-              <IconAction label="Factory view" hint="Factory view: watch the factory live" asChild>
+              <IconAction
+                label={t("project.factoryActions.factoryView")}
+                hint={t("extra.project.factoryViewHint")}
+                asChild
+              >
                 <Link to="/projects/$projectId/factory/view" params={{ projectId }}>
                   <MonitorPlay />
                 </Link>
               </IconAction>
             )}
             <IconAction
-              label="Memory"
-              hint="Memory: the instruction files agents read here"
+              label={t("workbench.loaded.memory")}
+              hint={t("extra.project.memoryHint")}
               asChild
             >
               <Link to="/projects/$projectId/memory" params={{ projectId }}>
                 <Brain />
               </Link>
             </IconAction>
-            <IconAction label="Vision" hint="Vision: where this project is headed" asChild>
+            <IconAction
+              label={t("project.page.vision")}
+              hint={t("extra.project.visionHint")}
+              asChild
+            >
               <Link to="/projects/$projectId/vision" params={{ projectId }}>
                 <FileText />
               </Link>
             </IconAction>
-            <IconAction label="Talk to the PM" asChild>
+            <IconAction label={t("project.page.talkToPm")} asChild>
               <Link to="/projects/$projectId/pm" params={{ projectId }}>
                 <Bot />
               </Link>

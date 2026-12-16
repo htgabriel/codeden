@@ -37,22 +37,7 @@ export type AgentsDraft = Pick<
   | "reviewerFallback"
 >;
 
-const FALLBACKS: Array<{ id: ReviewerFallback; label: string }> = [
-  { id: "builder", label: "Use the builder's" },
-  { id: "any", label: "Use any available" },
-  { id: "wait", label: "Wait for it" },
-];
-
-/** What a review does while its chosen provider can't run, by `reviewerFallback`. */
-const REVIEWS_MEANWHILE: Record<ReviewerFallback, string> = {
-  builder: "reviews run on the builder's provider and model",
-  any: "reviews run on any available provider",
-  wait: "reviews wait",
-};
-
-/** How a chosen effort behaves, for the roles that have one. */
-const EFFORT_NOTE =
-  "Effort and speed apply only on the provider and model chosen here: work that falls back to another provider runs at that model's default.";
+const FALLBACKS: readonly ReviewerFallback[] = ["builder", "any", "wait"];
 
 /**
  * Builder, docs builder and reviewer provider, model and reasoning effort (§10.1), from the
@@ -73,22 +58,24 @@ export function AgentsTuning({
 }) {
   const { t } = useTranslation();
   const id = useId();
+  // How a chosen effort behaves, for the roles that have one.
+  const effort = t("tuning.agents.effortNote");
   return (
     <FactoryGroup
       title={t("factory.agents.title")}
-      description="Who builds and who reviews. Automatic picks well for most projects."
+      description={t("tuning.agents.description")}
       testId="agents-tuning"
     >
       <AgentPicker
         label={t("factory.agents.builder")}
-        help="Fixes bugs and builds features."
-        hint={`Automatic: the project's provider and its default model. ${EFFORT_NOTE}`}
+        help={t("tuning.agents.builderHelp")}
+        hint={t("tuning.agents.builderHint", { effort })}
         projectId={projectId}
         provider={value.builderProvider}
         model={value.builderModel}
         effort={value.builderEffort}
         speed={value.builderSpeed}
-        autoDescription="Automatic: the project's provider"
+        autoDescription={t("tuning.agents.builderAuto")}
         meanwhile={t("factory.agents.builderMeanwhile")}
         onChange={(builderProvider, builderModel, builderEffort, builderSpeed) =>
           onChange({ ...value, builderProvider, builderModel, builderEffort, builderSpeed })
@@ -96,16 +83,16 @@ export function AgentsTuning({
       />
       <AgentPicker
         label={t("factory.agents.docsBuilder")}
-        help="Writes docs changes. A cheaper model is often enough."
-        hint={`Builds of docs items (READMEs, guides, comments). Same as builder: they build on the builder's provider, model and effort. Feature and bug builds always use the builder's. ${EFFORT_NOTE}`}
+        help={t("tuning.agents.docsHelp")}
+        hint={t("tuning.agents.docsHint", { effort })}
         projectId={projectId}
         provider={value.docsBuilderProvider ?? ""}
         model={value.docsBuilderModel}
         effort={value.docsBuilderEffort}
         speed={value.docsBuilderSpeed}
         autoValue=""
-        autoLabel="Same as builder"
-        autoDescription="Same as builder"
+        autoLabel={t("tuning.agents.sameAsBuilder")}
+        autoDescription={t("tuning.agents.sameAsBuilder")}
         meanwhile={t("factory.agents.docsMeanwhile")}
         onChange={(provider, docsBuilderModel, docsBuilderEffort, docsBuilderSpeed) =>
           onChange({
@@ -119,23 +106,23 @@ export function AgentsTuning({
       />
       <AgentPicker
         label={t("factory.agents.reviewer")}
-        help="Checks each pull request. Best on a different provider."
-        hint={`A reviewer on a different provider from the builder gives the most independent review. Automatic: a different provider from the builder's. Providers that aren't signed in, are too old to run or are at their usage limit are skipped. ${EFFORT_NOTE}`}
+        help={t("tuning.agents.reviewerHelp")}
+        hint={t("tuning.agents.reviewerHint", { effort })}
         projectId={projectId}
         provider={value.reviewerProvider}
         model={value.reviewerModel}
         effort={value.reviewerEffort}
         speed={value.reviewerSpeed}
-        autoDescription="Automatic: a different provider from the builder's"
-        meanwhile={REVIEWS_MEANWHILE[value.reviewerFallback]}
+        autoDescription={t("tuning.agents.reviewerAuto")}
+        meanwhile={t(`factory.agents.meanwhile.${value.reviewerFallback}`)}
         onChange={(reviewerProvider, reviewerModel, reviewerEffort, reviewerSpeed) =>
           onChange({ ...value, reviewerProvider, reviewerModel, reviewerEffort, reviewerSpeed })
         }
       />
       <FactoryRow
-        label="If the reviewer can't run"
+        label={t("tuning.agents.fallbackLabel")}
         htmlFor={`${id}-fb`}
-        help="Its provider is signed out, at its limit or failing."
+        help={t("tuning.agents.fallbackHelp")}
         hint={t("factory.agents.fallbackHint")}
       >
         <select
@@ -147,8 +134,8 @@ export function AgentsTuning({
           }
         >
           {FALLBACKS.map((f) => (
-            <option key={f.id} value={f.id}>
-              {t(`factory.agents.fallback.${f.id}`)}
+            <option key={f} value={f}>
+              {t(`factory.agents.fallback.${f}`)}
             </option>
           ))}
         </select>
@@ -173,7 +160,7 @@ export function AgentPicker({
   effort,
   speed,
   autoValue = "auto",
-  autoLabel = "Automatic",
+  autoLabel,
   autoDescription,
   meanwhile,
   onChange,
@@ -202,6 +189,7 @@ export function AgentPicker({
     speed: ModelSpeed | null,
   ) => void;
 }) {
+  const { t } = useTranslation();
   const providers = useSnapshotData((s) => s.runner.providers, []);
   const checks = useSetupStatus({ staleTime: 60_000 }).data?.checks;
   const chosen = providers.find((p) => p.id === provider);
@@ -219,7 +207,7 @@ export function AgentPicker({
         projectId={projectId}
         align="end"
         effort={effort !== undefined}
-        placeholder={autoLabel}
+        placeholder={autoLabel ?? t("factory.agents.automatic")}
         value={auto ? null : { provider, model, effort: effort ?? null, speed: speed ?? null }}
         onChange={(next) =>
           onChange(
@@ -255,23 +243,25 @@ function ProviderNote({
   checks: readonly SetupCheck[] | undefined;
   meanwhile: string;
 }): ReactNode {
+  const { t } = useTranslation();
   const availability = provider ? providerAvailability(provider.id, checks) : null;
   if (!provider || !availability || availability.ready) return null;
   // A CLI too old says which version it needs: "Antigravity CLI 1.5.20 is too old (needs 1.5.30+)".
   const why =
     availability.reason === TOO_OLD && availability.detail
       ? availability.detail
-      : `${provider.displayName}: ${lowerFirst(availability.reason ?? "Not ready")}`;
+      : `${provider.displayName}: ${lowerFirst(availability.reason ?? t("factory.agents.notReady"))}`;
   return (
     <span className="text-status-waiting">
       {why}
       {availability.command && (
         <>
           {" "}
-          (run <code className="rounded bg-muted px-1 font-mono">{availability.command}</code>)
+          {t("factory.agents.runPrefix")}{" "}
+          <code className="rounded bg-muted px-1 font-mono">{availability.command}</code>)
         </>
       )}
-      . Until it can run, {meanwhile}.
+      {t("factory.agents.untilRun", { meanwhile })}
     </span>
   );
 }

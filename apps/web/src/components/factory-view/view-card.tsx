@@ -166,7 +166,7 @@ export function ViewCardButton({
         )}
         <span
           className="ml-auto shrink-0 text-2xs text-muted-foreground tabular-nums"
-          title={`In this step since ${new Date(card.since).toLocaleString()}`}
+          title={t("extra.viewCard.since", { when: new Date(card.since).toLocaleString() })}
         >
           {since === "now" ? t("format.justNow") : since}
         </span>

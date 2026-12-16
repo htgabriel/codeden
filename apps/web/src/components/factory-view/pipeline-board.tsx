@@ -1,4 +1,4 @@
-import { type FactoryStatus, REVIEWS_OFF_HINT, reviewsEnabled } from "@codeden/contracts";
+import { type FactoryStatus, reviewsEnabled } from "@codeden/contracts";
 import {
   ChevronDown,
   ChevronRight,
@@ -26,7 +26,7 @@ import {
   describeMoves,
   needsYouLabel,
   placesOf,
-  REVIEWING_OFF_HINT,
+  reviewingOffHint,
   VIEW_STAGES,
   type ViewCard,
   type ViewPipeline,
@@ -294,7 +294,7 @@ function NeedsYou({
           </span>
         </button>
         <span className="hidden truncate font-normal text-muted-foreground sm:inline">
-          Approvals, questions and blocked work
+          {t("extra.board.attentionHint")}
         </span>
         <FactoryGuideLink
           section={GUIDE_ANCHOR.needsYou}
@@ -391,11 +391,11 @@ export function PipelineBoard({
                 Number(stage.id === "intake" && !!scout && scout.phase !== "idle")
               }
               label={stage.label}
-              hint={off ? REVIEWING_OFF_HINT : stage.hint}
+              hint={off ? reviewingOffHint() : stage.hint}
               count={cards.length + extra(stage.id)}
               wide={wide}
               last={i === VIEW_STAGES.length - 1}
-              off={off ? REVIEWS_OFF_HINT : undefined}
+              off={off ? i18n.t("extra.reviewsOff.hint") : undefined}
             >
               <div className="flex flex-col gap-1.5">
                 {stage.id === "intake" && scout && (

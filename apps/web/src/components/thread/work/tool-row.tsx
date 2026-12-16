@@ -112,6 +112,7 @@ export function ToolRow(props: ToolRowProps) {
 }
 
 function ToolRowView({ sessionId, entry, paused, defaultOpen = false }: ToolRowProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(defaultOpen);
   const Icon = entryIcon(entry);
   const { verb, target, meta } = entryLabel(entry);
@@ -144,7 +145,7 @@ function ToolRowView({ sessionId, entry, paused, defaultOpen = false }: ToolRowP
         <span
           className={cn("col-start-2 ml-2 truncate text-muted-foreground", running && "text-shine")}
         >
-          {paused ? "Pending" : verb}
+          {paused ? t("extra.work.pending") : verb}
         </span>
         {target && (
           <span

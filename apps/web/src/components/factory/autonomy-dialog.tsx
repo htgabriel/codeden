@@ -121,9 +121,9 @@ export function AutonomyDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] flex-col sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Project mode</DialogTitle>
+          <DialogTitle>{t("extra.mode.title")}</DialogTitle>
           <DialogDescription>
-            How much {project.name} runs on its own. Protected areas always come back to you.
+            {t("extra.mode.description", { name: project.name })}
           </DialogDescription>
         </DialogHeader>
         <div className="-mx-4 min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-1">
@@ -154,7 +154,7 @@ export function AutonomyDialog({
           </div>
           {factory && (
             <section>
-              <h3 className="text-[13px] font-semibold">Before it can run</h3>
+              <h3 className="text-[13px] font-semibold">{t("extra.mode.beforeRun")}</h3>
               <ul
                 className="mt-2 grid gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5"
                 data-testid="mode-requirements"

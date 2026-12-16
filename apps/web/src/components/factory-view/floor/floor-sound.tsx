@@ -1,8 +1,8 @@
 import { Volume2, VolumeX } from "lucide-react";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "@/lib/i18n";
 import { placesOf, type ViewPipeline, type ViewPlace } from "../stages";
-
 import { CrewSound } from "./crew-sound";
 import type { ScreenFigure } from "./stage";
 
@@ -61,6 +61,8 @@ export function FloorSound({
   stopped: boolean;
   reduced: boolean;
 }) {
+  const { t } = useTranslation();
+
   const [enabled, setEnabled] = useState(() => localStorage.getItem(STORAGE) === "on");
   const room = useRef<CrewSound | null>(null);
   const previous = useRef<Map<string, ViewPlace> | null>(null);
@@ -144,13 +146,9 @@ export function FloorSound({
     <Button
       variant="ghost"
       size="sm"
-      aria-label="Factory sounds"
+      aria-label={t("extra.floorSound.label")}
       aria-pressed={enabled}
-      title={
-        enabled
-          ? "Mute factory sounds"
-          : "Enable typing, footsteps, character voices and factory alerts"
-      }
+      title={enabled ? t("extra.floorSound.mute") : t("extra.floorSound.enable")}
       onClick={toggle}
     >
       {enabled ? <Volume2 className="text-primary" /> : <VolumeX />}

@@ -9,6 +9,7 @@ import {
   type Ray,
   Vector3,
 } from "three";
+import { i18n } from "@/lib/i18n";
 import type { WorkshopLayout } from "../scene/layout";
 import { canvasOf, type Kit } from "./kit";
 import { ScreenLight } from "./screen-light";
@@ -118,7 +119,7 @@ export class WorkshopDisplay {
     if (image) {
       ctx.fillStyle = "#e6f0ff";
       ctx.font = "500 28px system-ui";
-      ctx.fillText(title ?? "App preview", 190, 41);
+      ctx.fillText(title ?? i18n.t("extra.floorDisplay.appPreview"), 190, 41);
       const scale = Math.min(w / image.naturalWidth, (h - 62) / image.naturalHeight);
       const width = image.naturalWidth * scale,
         height = image.naturalHeight * scale;
@@ -139,10 +140,10 @@ export class WorkshopDisplay {
       ctx.fillRect(w / 2 - 34, 263, 68, 8);
       ctx.fillStyle = "#e1ecfa";
       ctx.font = "600 48px system-ui";
-      ctx.fillText("App preview", w / 2, 353);
+      ctx.fillText(i18n.t("extra.floorDisplay.appPreview"), w / 2, 353);
       ctx.fillStyle = "#a4bad4";
       ctx.font = "32px system-ui";
-      ctx.fillText("Waiting for browser activity", w / 2, 412);
+      ctx.fillText(i18n.t("extra.floorDisplay.waiting"), w / 2, 412);
       ctx.textAlign = "start";
       ctx.lineWidth = 1;
     }

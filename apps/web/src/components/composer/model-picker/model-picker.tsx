@@ -380,11 +380,7 @@ export function ModelPicker({
                   highlight={highlight}
                   onHighlight={setHighlight}
                   notice={notice}
-                  empty={
-                    tab?.kind === "favorites"
-                      ? "Recent models appear here. Star a model to keep it first."
-                      : undefined
-                  }
+                  empty={tab?.kind === "favorites" ? t("extra.picker.recentEmpty") : undefined}
                   isFavorite={(row) => starred.has(row.key)}
                   isHidden={(row) => isHidden(hidden, row.provider.id, row.model.id)}
                   isCustom={(row) =>

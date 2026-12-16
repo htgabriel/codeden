@@ -101,7 +101,7 @@ export function InboxEntry({
             type="checkbox"
             className="size-3.5 accent-primary disabled:opacity-40"
             aria-label={`Select ${item.title}`}
-            title={select.disabled ? "Needs an answer: answer or dismiss it below" : undefined}
+            title={select.disabled ? t("extra.inbox.needsAnswer") : undefined}
             checked={select.checked}
             disabled={select.disabled}
             onChange={(e) => select.onChange(e.target.checked)}

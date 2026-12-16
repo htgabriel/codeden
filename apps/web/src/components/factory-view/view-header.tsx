@@ -149,13 +149,13 @@ export function ViewHeader({
     <div className="flex items-center gap-1.5">
       <Count
         n={needsPerson}
-        label="need you"
+        label={t("factoryView.header.needYou", { count: needsPerson })}
         tone="waiting"
         icon={<UserRound className="size-3" aria-hidden />}
       />
       <Count
         n={failed}
-        label="failed"
+        label={t("factoryView.header.failed", { count: failed })}
         tone="failed"
         icon={<AlertTriangle className="size-3" aria-hidden />}
       />
@@ -166,7 +166,7 @@ export function ViewHeader({
       {" "}
       {f.loopState === "paused" && !stopped && !f.drain && (
         <Button size="sm" onClick={() => resume.mutate()} disabled={resume.isPending}>
-          <Play /> Resume
+          <Play /> {t("factoryView.header.resume")}
         </Button>
       )}
       {f.loopState === "paused" && !stopped && isBudgetPause(f.pausedReason) && (
@@ -190,11 +190,14 @@ export function ViewHeader({
         params={{ projectId: f.projectId }}
         // Leaving the view leaves full screen too.
         onClick={() => full.on && void document.exitFullscreen().catch(() => {})}
-        aria-label="Exit the factory view"
-        title="Exit the factory view"
+        aria-label={t("factoryView.header.exitView")}
+        title={t("factoryView.header.exitView")}
         data-testid="factory-view-exit"
       >
-        <X /> <span className={floor ? "sr-only" : "hidden sm:inline"}>Exit</span>
+        <X />{" "}
+        <span className={floor ? "sr-only" : "hidden sm:inline"}>
+          {t("factoryView.header.exit")}
+        </span>
       </Link>
     </Button>
   );
@@ -204,12 +207,14 @@ export function ViewHeader({
       variant="ghost"
       onClick={full.toggle}
       // The accessible name stays even on small screens.
-      aria-label={full.on ? "Exit full screen" : "Full screen"}
+      aria-label={
+        full.on ? t("factoryView.header.exitFullscreen") : t("factoryView.header.fullscreen")
+      }
       data-testid="factory-view-fullscreen"
     >
       {full.on ? <Minimize /> : <Maximize />}
       <span className={floor ? "" : "hidden sm:inline"}>
-        {full.on ? "Exit full screen" : "Full screen"}
+        {full.on ? t("factoryView.header.exitFullscreen") : t("factoryView.header.fullscreen")}
       </span>
     </Button>
   );
@@ -229,18 +234,30 @@ export function ViewHeader({
               warning ? "text-status-waiting" : "text-muted-foreground",
             )}
           >
-            {stopped ? "Stopped" : f.drain ? "Finishing work" : LOOP_LABEL[f.loopState].label}
+            {stopped
+              ? LOOP_LABEL.stopped.label
+              : f.drain
+                ? t("extra.viewHeader.finishing")
+                : LOOP_LABEL[f.loopState].label}
           </div>
         </div>
         {(needsPerson > 0 || failed > 0) && (
           <button
             type="button"
-            title="Open the board to review work that needs you"
+            title={t("extra.viewHeader.openBoard")}
             onClick={() => view.set("board")}
             className="hidden shrink-0 items-center gap-2 rounded-md px-2 py-1 text-xs hover:bg-muted sm:flex"
           >
-            {needsPerson > 0 && <span className="text-status-waiting">{needsPerson} need you</span>}
-            {failed > 0 && <span className="text-status-failed">{failed} failed</span>}
+            {needsPerson > 0 && (
+              <span className="text-status-waiting">
+                {needsPerson} {t("factoryView.header.needYou", { count: needsPerson })}
+              </span>
+            )}
+            {failed > 0 && (
+              <span className="text-status-failed">
+                {failed} {t("factoryView.header.failed", { count: failed })}
+              </span>
+            )}
           </button>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1">
@@ -252,15 +269,15 @@ export function ViewHeader({
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label="Factory controls"
-                title="Factory controls"
+                aria-label={t("extra.viewHeader.controls")}
+                title={t("extra.viewHeader.controls")}
               >
                 <Ellipsis />
               </Button>
             </PopoverTrigger>
             <PopoverContent
               align="end"
-              aria-label="Factory controls"
+              aria-label={t("extra.viewHeader.controls")}
               tabIndex={-1}
               onOpenAutoFocus={(event) => {
                 if (event.target instanceof HTMLElement) {
