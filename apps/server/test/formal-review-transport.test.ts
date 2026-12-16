@@ -56,14 +56,17 @@ it("maps the verdict and inline comments to a real review pinned to the reviewed
   await submitFormalReview(gh.client, repo, 7, HEAD, {
     ...approved,
     verdict: "request_changes",
-    inlineComments: [comment],
+    inlineComments: [
+      { ...comment, blocking: true },
+      { ...comment, blocking: false, body: "Optional wording adjustment." },
+    ],
   });
   expect(gh.createReview).toHaveBeenCalledWith({
     ...repo,
     pull_number: 7,
     commit_id: HEAD,
     event: "REQUEST_CHANGES",
-    body: approved.summary,
+    body: expect.stringContaining("Optional wording adjustment."),
     comments: [comment],
   });
 });
@@ -120,6 +123,11 @@ it("does not publish an approval that contradicts explicit blocking findings", a
     { criteria: [{ criterion: "Regression covered", met: false }] },
     { tests: { adequate: false } },
     { vision: { aligned: false } },
+    {
+      inlineComments: [
+        { path: "src/app.ts", line: 21, side: "RIGHT" as const, body: "Must fix", blocking: true },
+      ],
+    },
   ]) {
     const gh = fake();
     await expect(
@@ -127,4 +135,79 @@ it("does not publish an approval that contradicts explicit blocking findings", a
     ).rejects.toThrow("Approval has unresolved blocking findings");
     expect(gh.createReview).not.toHaveBeenCalled();
   }
+});
+
+it("resolves only explicitly verified prior threads owned by the designated reviewer", async () => {
+  const gh = fake();
+  const graphql = vi.fn();
+  Object.assign(gh.client, { graphql });
+  const thread = (id: string, comment: number, author: string, old = true) => ({
+    id,
+    isResolved: false,
+    viewerCanResolve: true,
+    comments: {
+      totalCount: 1,
+      nodes: [
+        {
+          url: `https://github.com/acme/app/pull/7#discussion_r${comment}`,
+          body: "Verify this correction on the new head.",
+          author: { login: author },
+          pullRequestReview: {
+            state: "CHANGES_REQUESTED",
+            commit: { oid: old ? "b".repeat(40) : HEAD },
+          },
+        },
+      ],
+    },
+  });
+  graphql.mockImplementation(async (query: string) =>
+    query.startsWith("mutation")
+      ? { resolveReviewThread: { thread: { isResolved: true } } }
+      : {
+          repository: {
+            pullRequest: {
+              headRefOid: HEAD,
+              reviewThreads: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [
+                  thread("owned", 111, "designated-reviewer"),
+                  thread("also-owned", 117, "designated-reviewer"),
+                  thread("human", 112, "human-reviewer"),
+                  thread("not-attested", 113, "designated-reviewer"),
+                  thread("stale-attestation", 115, "designated-reviewer"),
+                  {
+                    ...thread("with-reply", 116, "designated-reviewer"),
+                    comments: {
+                      ...thread("with-reply", 116, "designated-reviewer").comments,
+                      totalCount: 2,
+                    },
+                  },
+                  thread("same-sha", 114, "designated-reviewer", false),
+                ],
+              },
+            },
+          },
+        },
+  );
+  const verification = (comment: number) => ({
+    url: `https://github.com/acme/app/pull/7#discussion_r${comment}`,
+    head: HEAD,
+    evidence: "A specific fix was verified by the reviewer.",
+  });
+  await submitFormalReview(gh.client, repo, 7, HEAD, {
+    ...approved,
+    verifiedThreads: [
+      verification(111),
+      verification(117),
+      verification(112),
+      verification(114),
+      { ...verification(115), head: "c".repeat(40) },
+      verification(116),
+    ],
+  });
+  expect(graphql.mock.calls.filter(([query]) => query.startsWith("mutation"))).toEqual([
+    [expect.any(String), { id: "owned" }],
+    [expect.any(String), { id: "also-owned" }],
+  ]);
+  expect(gh.createReview).toHaveBeenCalledWith(expect.objectContaining({ commit_id: HEAD }));
 });

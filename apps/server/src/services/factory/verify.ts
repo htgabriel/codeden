@@ -46,6 +46,19 @@ const evidenceCache = new Map<string, PrEvidence>();
 /** How often a PR that is ready for a person is read from GitHub again (new commits, CI). */
 export const READY_RECHECK_MS = 5 * 60_000;
 
+function withdrawManualReady(ctx: FactoryContext, item: FactoryItem, blocker: string) {
+  const ready = ctx.inbox.find(readyInboxId(item.id));
+  if (ready?.status === "open") ctx.inbox.close(ready, "resolved", { note: blocker });
+  return ctx.store.updateItem(
+    item.id,
+    (i) => {
+      const { ready: _ready, ready_checked: _checked, ...nudges } = i.nudges;
+      return { ...i, nudges, note: blocker };
+    },
+    { touch: false },
+  );
+}
+
 /**
  * One verification step for an item with a PR (§10.1, Review and Merge): gather the inputs,
  * record the merge checks, start or nudge the independent reviewer, then queue it to merge
@@ -88,6 +101,7 @@ export async function advanceVerifying(
     const at = ctx.now();
     const since = item.nudges.ci_unavailable ?? at.toISOString();
     const detail = `Cannot read PR #${item.pr.number} or its checks from GitHub: ${errorMessage(error)}`;
+    withdrawManualReady(ctx, item, detail);
     const waiting = ctx.store.updateItem(item.id, (i) => ({
       ...i,
       note: detail,
@@ -223,6 +237,11 @@ export async function advanceVerifying(
     note: i.nudges.ci_unavailable ? null : i.note,
   }));
 
+  if (outcome !== "pass" && current.nudges.ready) {
+    const blocker = checks.find((check) => check.state === "fail" || check.state === "pending");
+    current = withdrawManualReady(ctx, current, blocker?.detail ?? "Waiting for merge checks");
+  }
+
   if (outcome === "escalate") {
     // Protected changes still belong to a person to merge. For explicitly opted-in
     // repositories, get the independent review before handing them to that person.
@@ -317,20 +336,8 @@ export async function advanceVerifying(
     !mayAutoMerge(current, project.factoryLimits) || !isFactoryMode(project.autonomyMode);
   const blocker = await formalReviewBlocker(ctx, project, current, pr, true);
   if (manual || blocker) current = leaveQueue(ctx, current);
-  if (blocker) {
-    const ready = ctx.inbox.find(readyInboxId(current.id));
-    if (ready?.status === "open") ctx.inbox.close(ready, "resolved", { note: blocker });
-    ctx.store.updateItem(
-      current.id,
-      (i) => {
-        const nudges = { ...i.nudges };
-        delete nudges.ready;
-        delete nudges.ready_checked;
-        return { ...i, nudges, note: blocker };
-      },
-      { touch: false },
-    );
-  } else if (manual) await readyForYou(ctx, project, current);
+  if (blocker) withdrawManualReady(ctx, current, blocker);
+  else if (manual) await readyForYou(ctx, project, current);
   else joinQueue(ctx, current);
   return loop;
 }

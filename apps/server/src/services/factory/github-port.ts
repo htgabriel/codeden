@@ -17,6 +17,7 @@ import type { GithubService } from "../github/github-service";
 import { authorAssociation } from "../github/graphql";
 import { readRequiredCiBlocker } from "../github/required-ci";
 import { type ReviewThread, readReviewThreads } from "../github/review-threads";
+import { reviewerThreadContext } from "../github/verified-review-threads";
 import { withoutSupersededCancellations } from "./check-runs";
 import { type CiExpectation, ciExpectation, type PolicyReads } from "./ci-policy";
 import { formalReviewRepository, submitFormalReview } from "./formal-review";
@@ -155,6 +156,7 @@ export interface FactoryGithub {
   /** Merged commits confirmed to have no checks, queried together. */
   emptyRollups?(projectId: string, shas: string[]): Promise<Set<string>>;
   formalReviewRequired?(projectId: string): boolean;
+  priorReviewContext?(projectId: string, number: number, head: string): Promise<string>;
   requiredCiBlocker?(projectId: string, number: number, head: string): Promise<string | null>;
   unresolvedReviewThreads?(
     projectId: string,
@@ -333,6 +335,12 @@ export class GithubFactoryPort implements FactoryGithub {
     if (!this.isGithubProject(projectId)) return false;
     const repo = this.github.githubRepo(projectId);
     return formalReviewRepository(repo);
+  }
+
+  async priorReviewContext(projectId: string, number: number, head: string): Promise<string> {
+    const repo = this.github.githubRepo(projectId);
+    if (!formalReviewRepository(repo)) return "";
+    return reviewerThreadContext(await this.github.reviewerOctokit(), repo, number, head);
   }
 
   requiredCiBlocker(projectId: string, number: number, head: string): Promise<string | null> {
