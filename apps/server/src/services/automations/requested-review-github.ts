@@ -8,19 +8,25 @@ import type { GithubService } from "../github/github-service";
 import type { OneShotPort } from "../utility";
 import { REVIEW_SYSTEM, type RequestedPr, RequestedReview } from "./requested-review";
 
+function exactRepos(value: string | undefined): Set<string> {
+  return new Set(
+    (value ?? "")
+      .split(",")
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => /^[a-z0-9-]+\/[a-z0-9_.-]+$/.test(entry)),
+  );
+}
+
 export function githubRequestedReview(
   github: GithubService,
   factory: FactoryStore,
   oneShot: OneShotPort,
   pilot: string | undefined,
   rollout: string | undefined = undefined,
+  largeDiffRollout: string | undefined = undefined,
 ): RequestedReview | undefined {
-  const enabledRepos = new Set(
-    (rollout ?? "")
-      .split(",")
-      .map((entry) => entry.trim().toLowerCase())
-      .filter((entry) => /^[a-z0-9-]+\/[a-z0-9_.-]+$/.test(entry)),
-  );
+  const enabledRepos = exactRepos(rollout);
+  const largeDiffRepos = exactRepos(largeDiffRollout);
   const enabledPilot = pilot !== undefined && /^[1-9][0-9]*$/.test(pilot);
   if (!enabledPilot && enabledRepos.size === 0) return undefined;
   const repoOf = (pr: RequestedPr) => github.githubRepo(pr.projectId);
@@ -35,6 +41,10 @@ export function githubRequestedReview(
         (enabledRepos.has(key) ||
           (enabledPilot && key === "htgabriel/futja" && String(number) === pilot))
       );
+    },
+    allowLargeDiff: (projectId) => {
+      const { owner, repo } = github.githubRepo(projectId);
+      return largeDiffRepos.has(`${owner}/${repo}`.toLowerCase());
     },
     owned: (pr) => factory.items(pr.projectId).some((item) => item.pr?.number === pr.number),
     loadPr: (pr) =>

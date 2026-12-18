@@ -10,3 +10,9 @@ Reuse the GitHub sync event and existing server-side formal review publisher. No
 The pilot takes an explicit FutJá PR number via CODEDEN_REQUESTED_REVIEW_PR and is off when unset. It reuses the existing repository allowlist, reviewer account and configured Claude model. It neither installs CodeDen nor changes the GitHub rules.
 
 Rollout: CODEDEN_REQUESTED_REVIEW_REPOS is an explicit comma-separated repository allowlist. It intersects the existing formal-review permission list. Existing assignments are not replayed, and opening or updating a PR alone does not count as a new request. Review does not merge or deploy.
+
+For an already enabled repository, CODEDEN_REQUESTED_REVIEW_LARGE_DIFF_REPOS accepts
+comma-separated, exact owner/repository names. Those repositories may submit up
+to 120,000 serialized diff characters; all others remain at 60,000. The 30-file
+limit and complete-patch checks still apply. A diff above either limit is logged
+and needs human review; no patch is omitted and no partial verdict is published.

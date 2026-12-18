@@ -31,7 +31,7 @@ import {
 } from "./event-triggers";
 import { AutomationExecutor, type FireRequest } from "./executor";
 import { baseVars, type TemplateVars } from "./prompt";
-import type { RequestedReview } from "./requested-review";
+import { type RequestedReview, RequestedReviewLimitError } from "./requested-review";
 import { lastTurnStatus, RunStore } from "./runs";
 import { ScheduleStore } from "./schedule-store";
 import { CronScheduler, type SchedulePair } from "./scheduler";
@@ -455,9 +455,14 @@ export class AutomationService implements AutomationPort {
             if (state === "no_verdict")
               this.deps.log?.(`requested review #${pr.number}: no verdict`);
           })
-          .catch(() =>
-            this.deps.log?.(`requested review #${pr.number}: stopped without a confirmed verdict`),
-          );
+          .catch((error: unknown) => {
+            if (error instanceof RequestedReviewLimitError)
+              this.deps.log?.(`requested review #${pr.number}: ${error.message}`);
+            else
+              this.deps.log?.(
+                `requested review #${pr.number}: stopped without a confirmed verdict`,
+              );
+          });
       }
       for (const automation of all) {
         if (!triggerMatches(automation, event)) continue;

@@ -17,6 +17,7 @@ type ReviewDeps = {
   login: () => string | undefined;
   allowed: (projectId: string, number: number) => boolean;
   owned: (pr: RequestedPr) => boolean;
+  allowLargeDiff?: (projectId: string) => boolean;
   loadPr: (pr: RequestedPr) => Promise<LiveReviewPr>;
   compare: (pr: RequestedPr, base: string) => Promise<File[]>;
   assess: (projectId: string, diff: string) => Promise<string | null>;
@@ -34,7 +35,15 @@ export const REVIEW_SYSTEM = [
 
 const sha = /^[a-f0-9]{40}$/;
 const MAX_DIFF_CHARS = 60_000;
+const MAX_LARGE_DIFF_CHARS = 120_000;
 const MAX_FILES = 30;
+
+/** Safe to log: only locally supplied size/count values, never diff or provider text. */
+export class RequestedReviewLimitError extends Error {
+  constructor(actual: number, limit: number, unit: "files" | "serialized characters") {
+    super(`PR diff: ${actual} ${unit} is greater than the limit of ${limit}`);
+  }
+}
 
 function contains(logins: readonly string[], login: string): boolean {
   return logins.some((candidate) => candidate.toLowerCase() === login);
@@ -88,14 +97,18 @@ export class RequestedReview {
       const current = await this.deps.loadPr(pr);
       if (!eligible(current, pr, login) || (await this.deps.alreadyReviewed(pr, login)))
         return "ignored";
-      if (current.changedFiles < 1 || current.changedFiles > MAX_FILES)
-        throw new Error("PR diff is outside the pilot size limit");
+      if (current.changedFiles < 1) throw new Error("The GitHub comparison has no changed files");
+      if (current.changedFiles > MAX_FILES)
+        throw new RequestedReviewLimitError(current.changedFiles, MAX_FILES, "files");
       const base = current.base;
       const files = await this.deps.compare(pr, base);
       if (files.length !== current.changedFiles || !files.every(completePatch))
         throw new Error("The GitHub comparison did not return a complete diff");
       const diff = JSON.stringify(files);
-      if (diff.length > MAX_DIFF_CHARS) throw new Error("PR diff is outside the pilot size limit");
+      const limit =
+        this.deps.allowLargeDiff?.(pr.projectId) === true ? MAX_LARGE_DIFF_CHARS : MAX_DIFF_CHARS;
+      if (diff.length > limit)
+        throw new RequestedReviewLimitError(diff.length, limit, "serialized characters");
       const raw = await this.deps.assess(pr.projectId, diff);
       const text = raw?.trim() ?? "";
       const json = /^```(?:json)?\r?\n([\s\S]*?)\r?\n```$/i.exec(text)?.[1]?.trim() ?? text;
