@@ -31,6 +31,7 @@ import {
 } from "./event-triggers";
 import { AutomationExecutor, type FireRequest } from "./executor";
 import { baseVars, type TemplateVars } from "./prompt";
+import type { RequestedReview } from "./requested-review";
 import { lastTurnStatus, RunStore } from "./runs";
 import { ScheduleStore } from "./schedule-store";
 import { CronScheduler, type SchedulePair } from "./scheduler";
@@ -49,6 +50,7 @@ export interface AutomationServiceDeps {
   orchestration: () => OrchestrationService;
   /** Issue authors and the account CodeDen uses on GitHub, for triage's trust check. */
   github: TriageGithub;
+  requestedReview?: RequestedReview;
   /** `~/.codeden` (global automation files live in `automations/`). */
   home: string;
   templatesDir?: string;
@@ -198,6 +200,10 @@ export class AutomationService implements AutomationPort {
    * Whether scheduled and event automations fire on their own in this project. In Manual
    * mode (§10.1) they don't: only runs someone starts (the user or a PM) happen.
    */
+  requestedReviewStatus(projectId: string) {
+    return this.deps.requestedReview?.status(projectId);
+  }
+
   firesOnItsOwn(project: Project): boolean {
     return project.autonomyMode !== "manual";
   }
@@ -445,6 +451,21 @@ export class AutomationService implements AutomationPort {
     for (const event of triggers) {
       const project = this.deps.projects.list().find((p) => p.id === event.projectId);
       if (!project) continue;
+      if (event.reviewRequest && this.deps.requestedReview && this.firesOnItsOwn(project)) {
+        const { pr, reviewers } = event.reviewRequest;
+        void this.deps.requestedReview
+          .request(
+            { projectId: project.id, number: pr.number, head: pr.headSha, url: pr.url },
+            reviewers,
+          )
+          .then((state) => {
+            if (state === "no_verdict")
+              this.deps.log?.(`requested review #${pr.number}: no verdict`);
+          })
+          .catch(() =>
+            this.deps.log?.(`requested review #${pr.number}: stopped without a confirmed verdict`),
+          );
+      }
       for (const automation of all) {
         if (!triggerMatches(automation, event)) continue;
         if (!this.targets(automation).some((p) => p.id === project.id)) continue;

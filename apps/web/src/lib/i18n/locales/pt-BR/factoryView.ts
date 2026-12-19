@@ -2,6 +2,14 @@ import type { Catalog } from "../en";
 import type { factoryView } from "../en/factoryView";
 
 export const factoryViewBR: Catalog<typeof factoryView> = {
+  requestedReviews: {
+    title: "Revisões solicitadas",
+    running: "Revisando",
+    published: "Publicada",
+    no_verdict: "Sem parecer",
+    ignored: "Pedido alterado",
+    failed: "Falhou",
+  },
   stages: {
     intake: {
       label: "Entrada",

@@ -4,6 +4,14 @@
  * them up by value.
  */
 export const factoryView = {
+  requestedReviews: {
+    title: "Requested reviews",
+    running: "Reviewing",
+    published: "Published",
+    no_verdict: "No verdict",
+    ignored: "Request changed",
+    failed: "Failed",
+  },
   stages: {
     intake: {
       label: "Intake",

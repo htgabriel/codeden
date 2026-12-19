@@ -10,13 +10,52 @@ export function formalReviewRepository(repo: Repo): boolean {
     .some((entry) => entry.trim().toLowerCase() === target);
 }
 
-/** The caller has already pinned the internal verdict to this exact commit. */
+const draftMarker = "<!-- codeden-requested-draft-review -->";
+const formalStates = ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"];
+
+async function latestFormalReview(
+  client: Octokit,
+  repo: Repo,
+  number: number,
+  sha: string,
+  login: string,
+  draftFeedback = false,
+) {
+  const reviews = await client.paginate(client.rest.pulls.listReviews, {
+    ...repo,
+    pull_number: number,
+    per_page: 100,
+  });
+  return reviews
+    .filter(
+      (r) =>
+        r.user?.login.toLowerCase() === login &&
+        r.commit_id === sha &&
+        (formalStates.includes(r.state) ||
+          (draftFeedback && r.state === "COMMENTED" && r.body?.startsWith(draftMarker))),
+    )
+    .at(-1);
+}
+
+export async function hasFormalReview(
+  client: Octokit,
+  repo: Repo,
+  number: number,
+  sha: string,
+  login: string,
+  draftFeedback = false,
+): Promise<boolean> {
+  return Boolean(await latestFormalReview(client, repo, number, sha, login, draftFeedback));
+}
+
+/** The caller has already pinned the verdict to this exact commit. */
 export async function submitFormalReview(
   client: Octokit,
   repo: Repo,
   number: number,
   sha: string,
   verdict: ReviewVerdict,
+  options?: { requestedAtBase: string; draftFeedback?: boolean },
 ): Promise<void> {
   if (
     verdict.verdict === "approve" &&
@@ -37,26 +76,33 @@ export async function submitFormalReview(
 
   const params = { ...repo, pull_number: number };
   const pr = (await client.rest.pulls.get(params)).data;
-  if (pr.state !== "open" || pr.draft || pr.head.sha !== sha)
+  if (
+    pr.state !== "open" ||
+    Boolean(pr.draft) !== Boolean(options?.draftFeedback) ||
+    pr.head.sha !== sha
+  )
     throw new Error("GitHub pull request moved or is not open for review");
   if (pr.user?.login.toLowerCase() === login)
     throw new Error("The reviewer must be different from the pull request author");
 
-  const event = verdict.verdict === "approve" ? "APPROVE" : "REQUEST_CHANGES";
-  const state = event === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED";
+  if (
+    options &&
+    (pr.base.sha !== options.requestedAtBase ||
+      !(pr.requested_reviewers ?? []).some((user) => user.login.toLowerCase() === login))
+  ) {
+    throw new Error("The PR base or reviewer assignment changed");
+  }
+
+  const event = options?.draftFeedback
+    ? "COMMENT"
+    : verdict.verdict === "approve"
+      ? "APPROVE"
+      : "REQUEST_CHANGES";
+  const state =
+    event === "COMMENT" ? "COMMENTED" : event === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED";
   // Re-read after a network failure or restart before sending anything again.
-  const reviews = await client.paginate(client.rest.pulls.listReviews, {
-    ...params,
-    per_page: 100,
-  });
-  const last = reviews
-    .filter(
-      (r) =>
-        r.user?.login.toLowerCase() === login &&
-        r.commit_id === sha &&
-        ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"].includes(r.state),
-    )
-    .at(-1);
+  const last = await latestFormalReview(client, repo, number, sha, login, options?.draftFeedback);
+  if (options && last) return;
   if (last?.state === state) return;
   if (last?.state === "DISMISSED" || (last && event === "APPROVE"))
     throw new Error("An existing review on this commit needs a human decision");
@@ -67,7 +113,7 @@ export async function submitFormalReview(
     ({ path, line, side, body }) => `- ${path}:${line} (${side})\n\n${body}`,
   );
   const body =
-    event === "APPROVE" && suggestions.length
+    event !== "REQUEST_CHANGES" && suggestions.length
       ? `${verdict.summary}\n\n### Review comments (file and line references)\n\n${suggestions.join("\n\n")}`
       : verdict.summary;
   const created = (
@@ -75,8 +121,14 @@ export async function submitFormalReview(
       ...params,
       commit_id: sha,
       event,
-      body,
-      comments: event === "APPROVE" ? [] : verdict.inlineComments,
+      body:
+        event === "COMMENT"
+          ? `${draftMarker}
+Revisão de rascunho (não vale como aprovação para merge).
+
+${body}`
+          : body,
+      comments: event === "REQUEST_CHANGES" ? verdict.inlineComments : [],
     })
   ).data;
   if (

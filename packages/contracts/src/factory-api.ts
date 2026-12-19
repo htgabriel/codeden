@@ -1045,9 +1045,18 @@ export const FactoryWip = z.object({
 export type FactoryWip = z.infer<typeof FactoryWip>;
 
 /** `GET /api/projects/:id/factory`: everything the factory panel shows. */
+export const RequestedReviewActivity = z.object({
+  number: z.int().positive(),
+  head: z.string().regex(/^[a-f0-9]{40}$/),
+  url: z.string().nullable(),
+  state: z.enum(["running", "published", "no_verdict", "ignored", "failed"]),
+});
+export type RequestedReviewActivity = z.infer<typeof RequestedReviewActivity>;
+
 export const FactoryStatus = z.object({
   /** Active obstacle with an actionable next step, omitted while the factory is advancing. */
   stallReason: z.string().optional(),
+  requestedReviews: z.array(RequestedReviewActivity).optional(),
   projectId: Id,
   mode: AutonomyMode,
   experimental: z.boolean(),
