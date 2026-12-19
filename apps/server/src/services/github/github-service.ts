@@ -56,6 +56,7 @@ import { readReviewThreads, reviewThreadBlocker } from "./review-threads";
 import { GithubStore, type IssueStateFilter } from "./store";
 import { GithubSync } from "./sync";
 import { resolveClosedTriage, syncedIssues, triagedIssues } from "./triage-inbox";
+import { assertVerificationMarkers, hasVerificationValidator } from "./verification-report";
 
 export interface GithubServiceDeps extends RunnerDeps {
   db: Db;
@@ -429,6 +430,12 @@ export class GithubService {
       );
     }
     const repo = this.githubRepo(session.projectId);
+    if (session.workKey.startsWith("factory:revert:")) {
+      const base = input.base ?? session.baseBranch ?? repo.defaultBranch;
+      if (await this.client.run((api) => hasVerificationValidator(api, repo, base))) {
+        assertVerificationMarkers(input.body);
+      }
+    }
     const result = await createPullRequest(this.prDeps(), session, repo, input);
     if (session.projectId) this.sync.soon(session.projectId);
     return result;

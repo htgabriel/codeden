@@ -1,10 +1,12 @@
 /** Briefs about automatic reverts (§10.1, Merge): writing one, and the work's way back after it. */
 
-/** An agent writes the revert when the API cannot (main moved on after the merge). */
+/** An agent writes the revert when main moved or the repository requires a locally validated report. */
 export function revertPrompt(opts: { sha: string; prNumber: number; title: string }): string {
   return [
     `CI on the default branch failed after pull request #${opts.prNumber} ("${opts.title}") was merged as ${opts.sha}.`,
-    `Revert that commit in this worktree (\`git revert --no-edit ${opts.sha}\`), resolve conflicts conservatively, run the tests, and open a pull request titled \`Revert "${opts.title}"\` with \`create_pull_request\`. Its description says what it reverts and has a \`## Test results\` section saying that CI on the pull request is the evidence (plus what you ran). Do nothing else. Then call \`finish\`.`,
+    `Revert that commit in this worktree (\`git revert --no-edit ${opts.sha}\`), resolve conflicts conservatively, and run the relevant tests. Read this repository's PR template and verification rules before preparing the description.`,
+    "If the target branch uses scripts/git/verificacao.mjs, include its complete verification report between the exact standalone markers <!-- verificacao:inicio --> and <!-- verificacao:fim -->. Record the real committed head SHA, diff impact, tests and durations, and any required but unavailable evidence. Validate the proposed body with node scripts/git/verificacao.mjs --body-file <file>. Never report PASS for tests or required QA you did not run; pending CI is not local evidence.",
+    `Open a pull request titled \`Revert "${opts.title}"\` with \`create_pull_request\` only after the required checks and report preflight pass. Its description explains what it reverts and what actually ran. Do not open or update the PR when the repository contract cannot be satisfied; report why it is blocked and call \`finish\`. Do nothing else.`,
   ].join("\n");
 }
 
