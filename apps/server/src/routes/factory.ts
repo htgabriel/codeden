@@ -54,7 +54,13 @@ export function projectFactoryRoutes(s: AppServices) {
     .post("/:id/factory/preview", jsonBody(PreviewAction), async (c) =>
       c.json(FactoryPreview.parse(await s.previews.act(c.req.param("id"), c.req.valid("json")))),
     )
-    .get("/:id/factory", async (c) => c.json(await f.status(c.req.param("id"))))
+    .get("/:id/factory", async (c) => {
+      const id = c.req.param("id");
+      return c.json({
+        ...(await f.status(id)),
+        requestedReviews: s.automations.requestedReviewStatus(id),
+      });
+    })
     .put("/:id/autonomy", jsonBody(SetAutonomyModeRequest), async (c) =>
       c.json(await f.setMode(c.req.param("id"), c.req.valid("json"))),
     )

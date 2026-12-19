@@ -156,6 +156,8 @@ export const ReviewVerdict = z.object({
         line: z.number().int().positive(),
         side: z.enum(["LEFT", "RIGHT"]).default("RIGHT"),
         body: z.string().min(1).max(4000),
+        /** Optional findings go in the review summary, not a blocking GitHub thread. */
+        blocking: z.boolean().optional(),
       }),
     )
     .max(20)
@@ -163,6 +165,17 @@ export const ReviewVerdict = z.object({
     .describe(
       "Inline findings: use a changed diff file path, line, LEFT (old) or RIGHT (new), and comment body. Omit if there are no inline findings.",
     ),
+  /** Prior blocking comments independently confirmed fixed on this reviewed head. */
+  verifiedThreads: z
+    .array(
+      z.object({
+        url: z.string().url().max(512),
+        head: z.string().regex(/^[0-9a-f]{40}$/),
+        evidence: z.string().trim().min(1).max(1000),
+      }),
+    )
+    .max(20)
+    .optional(),
   /** One entry per acceptance criterion. */
   criteria: z
     .array(z.object({ criterion: z.string(), met: z.boolean(), note: z.string().optional() }))
@@ -951,6 +964,8 @@ export const FactoryWorkItem = z.object({
    * doesn't need a person (`factoryNeed`).
    */
   recovering: z.boolean().default(false),
+  /** The final factory merge gate, not an inference from the pipeline step. */
+  readyForManualMerge: z.boolean().optional(),
   /**
    * It failed as a stop made on purpose (`stop_session` with a reason, by the PM or you, e.g.
    * waiting on other work or superseded): that call, not a failure, so it needs a person only
@@ -1045,9 +1060,18 @@ export const FactoryWip = z.object({
 export type FactoryWip = z.infer<typeof FactoryWip>;
 
 /** `GET /api/projects/:id/factory`: everything the factory panel shows. */
+export const RequestedReviewActivity = z.object({
+  number: z.int().positive(),
+  head: z.string().regex(/^[a-f0-9]{40}$/),
+  url: z.string().nullable(),
+  state: z.enum(["running", "published", "no_verdict", "ignored", "failed"]),
+});
+export type RequestedReviewActivity = z.infer<typeof RequestedReviewActivity>;
+
 export const FactoryStatus = z.object({
   /** Active obstacle with an actionable next step, omitted while the factory is advancing. */
   stallReason: z.string().optional(),
+  requestedReviews: z.array(RequestedReviewActivity).optional(),
   projectId: Id,
   mode: AutonomyMode,
   experimental: z.boolean(),

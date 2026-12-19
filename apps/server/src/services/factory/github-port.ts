@@ -17,10 +17,12 @@ import type { GithubService } from "../github/github-service";
 import { authorAssociation } from "../github/graphql";
 import { readRequiredCiBlocker } from "../github/required-ci";
 import { type ReviewThread, readReviewThreads } from "../github/review-threads";
+import { reviewerThreadContext } from "../github/verified-review-threads";
 import { withoutSupersededCancellations } from "./check-runs";
 import { type CiExpectation, ciExpectation, type PolicyReads } from "./ci-policy";
 import { formalReviewRepository, submitFormalReview } from "./formal-review";
 import * as commentOps from "./github-port-comments";
+import { coveredMainCancellation } from "./github-port-main-cancellation";
 import * as prOps from "./github-port-prs";
 import * as revertOps from "./github-port-revert";
 import { emptyRollups } from "./github-port-watch";
@@ -155,6 +157,7 @@ export interface FactoryGithub {
   /** Merged commits confirmed to have no checks, queried together. */
   emptyRollups?(projectId: string, shas: string[]): Promise<Set<string>>;
   formalReviewRequired?(projectId: string): boolean;
+  priorReviewContext?(projectId: string, number: number, head: string): Promise<string>;
   requiredCiBlocker?(projectId: string, number: number, head: string): Promise<string | null>;
   unresolvedReviewThreads?(
     projectId: string,
@@ -335,6 +338,12 @@ export class GithubFactoryPort implements FactoryGithub {
     return formalReviewRepository(repo);
   }
 
+  async priorReviewContext(projectId: string, number: number, head: string): Promise<string> {
+    const repo = this.github.githubRepo(projectId);
+    if (!formalReviewRepository(repo)) return "";
+    return reviewerThreadContext(await this.github.reviewerOctokit(), repo, number, head);
+  }
+
   requiredCiBlocker(projectId: string, number: number, head: string): Promise<string | null> {
     return readRequiredCiBlocker(
       this.github.client,
@@ -465,7 +474,9 @@ export class GithubFactoryPort implements FactoryGithub {
   }
 
   async commitChecks(projectId: string, sha: string): Promise<CommitChecks> {
-    return this.request(async () => (await this.checksFor(projectId, sha)).state);
+    return this.request(
+      async () => (await this.checksFor(projectId, sha, { followCancellation: true })).state,
+    );
   }
 
   async failedChecks(projectId: string, sha: string): Promise<string[]> {
@@ -594,6 +605,7 @@ export class GithubFactoryPort implements FactoryGithub {
   private async checksFor(
     projectId: string,
     sha: string,
+    options: { followCancellation?: boolean } = {},
   ): Promise<{ state: CommitChecks; failed: string[] }> {
     const repo = this.github.githubRepo(projectId);
     try {
@@ -602,6 +614,8 @@ export class GithubFactoryPort implements FactoryGithub {
           o.rest.repos.getCombinedStatusForRef({ owner: repo.owner, repo: repo.repo, ref: sha }),
           o.rest.checks.listForRef({ owner: repo.owner, repo: repo.repo, ref: sha, per_page: 100 }),
         ]);
+        const checks = withoutSupersededCancellations(runs.data.check_runs);
+        const cancelled = checks.filter((run) => run.conclusion === "cancelled");
         const states: Array<{ name: string; state: "success" | "failure" | "pending" }> = [
           ...combined.data.statuses.map((s) => ({
             name: s.context,
@@ -612,20 +626,32 @@ export class GithubFactoryPort implements FactoryGithub {
                   ? ("pending" as const)
                   : ("failure" as const),
           })),
-          ...withoutSupersededCancellations(runs.data.check_runs).map((r) => ({
-            name: r.name,
-            state:
-              r.status !== "completed"
-                ? ("pending" as const)
-                : ["success", "neutral", "skipped"].includes(r.conclusion ?? "")
-                  ? ("success" as const)
-                  : ("failure" as const),
-          })),
+          ...checks
+            .filter((run) => run.conclusion !== "cancelled")
+            .map((r) => ({
+              name: r.name,
+              state:
+                r.status !== "completed"
+                  ? ("pending" as const)
+                  : ["success", "neutral", "skipped"].includes(r.conclusion ?? "")
+                    ? ("success" as const)
+                    : ("failure" as const),
+            })),
         ];
         const failed = states.filter((s) => s.state === "failure").map((s) => s.name);
-        if (states.length === 0) return { state: "none" as const, failed };
+        if (states.length === 0 && cancelled.length === 0)
+          return { state: "none" as const, failed };
         if (failed.length > 0) return { state: "failure" as const, failed };
         if (states.some((s) => s.state === "pending")) return { state: "pending" as const, failed };
+        if (cancelled.length > 0) {
+          const covered =
+            options.followCancellation &&
+            (await coveredMainCancellation(o, repo, sha, cancelled).catch((error: unknown) => {
+              if ((error as { status?: unknown } | null)?.status === 404) return false;
+              throw error;
+            }));
+          if (!covered) return { state: "pending" as const, failed };
+        }
         return { state: "success" as const, failed };
       });
     } catch (error) {

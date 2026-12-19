@@ -22,7 +22,7 @@ import { pendingCiRecheck } from "./legacy-ci";
 import { lessonsInForce } from "./lessons";
 import { localDay, queueOrder } from "./policy";
 import { decidedPr } from "./pr-gone";
-import { ownedPr, pullRequests } from "./pr-status";
+import { ownedPr, pullRequests, readyForManualMerge } from "./pr-status";
 import { recoverable } from "./recover";
 import { scoutNowBlocker, scoutNowFacts } from "./scout";
 import { isBusy } from "./sessions";
@@ -72,6 +72,7 @@ export function workItem(
     ownedPr: owned,
     recovering: recoverable(i),
     stoppedOnPurpose: endedByStop(i),
+    readyForManualMerge: readyForManualMerge(i),
     checks:
       i.checks.length === 0
         ? null

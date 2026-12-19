@@ -41,11 +41,14 @@ const reviewThreadsQuery = `query ReviewThreads($owner: String!, $repo: String!,
   }
 }`;
 
-function commentLink(value: string | undefined, repo: Repo, number: number): string | null {
+export function commentLink(value: string | undefined, repo: Repo, number: number): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
     return url.origin === "https://github.com" &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
       url.pathname.toLowerCase() === `/${repo.owner}/${repo.repo}/pull/${number}`.toLowerCase() &&
       /^#discussion_r\d+$/.test(url.hash)
       ? url.href
