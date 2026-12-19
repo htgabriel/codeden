@@ -220,7 +220,11 @@ it.each([
         body: {
           commit_id: head,
           event: verdict === "approve" ? "APPROVE" : "REQUEST_CHANGES",
-          body: "Concrete finding.",
+          body: expect.stringMatching(
+            verdict === "approve"
+              ? /Aprovado.*aaaaaaa[\s\S]*Concrete finding\./
+              : /Pede ajustes.*aaaaaaa[\s\S]*Concrete finding\./,
+          ),
           ...(verdict === "approve" ? { comments: [] } : {}),
         },
         credential: "token review-only-token",

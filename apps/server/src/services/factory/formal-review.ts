@@ -114,27 +114,38 @@ export async function submitFormalReview(
   if (last?.state === "DISMISSED" || (last && event === "APPROVE"))
     throw new Error("An existing review on this commit needs a human decision");
 
-  // An approval is not a request to resolve a conversation. Keep the same text and location
-  // in the summary; findings that require changes still belong to REQUEST_CHANGES on the diff.
+  // GitHub keeps blocking findings on the changed lines; don't duplicate them in the summary.
   const findings = verdict.inlineComments ?? [];
-  const suggestions = findings
-    .filter((finding) => event !== "REQUEST_CHANGES" || finding.blocking === false)
-    .map(({ path, line, side, body }) => `- ${path}:${line} (${side})\n\n${body}`);
-  const body = suggestions.length
-    ? `${verdict.summary}\n\n### Review comments (file and line references)\n\n${suggestions.join("\n\n")}`
-    : verdict.summary;
+  const point = ({ path, line, body }: (typeof findings)[number]) =>
+    `- \`${path.replaceAll("`", "'")}:${line}\` — ${body.trim().replace(/\s+/g, " ")}`;
+  const label =
+    verdict.verdict === "approve"
+      ? event === "COMMENT"
+        ? "Sem bloqueios"
+        : "Aprovado"
+      : "Pede ajustes";
+  const body = [
+    ...(event === "COMMENT" ? [draftMarker] : []),
+    `**${event === "COMMENT" ? "Rascunho · " : ""}${label}** · \`${sha.slice(0, 7)}\``,
+    verdict.summary.trim(),
+    ...(event === "COMMENT" ? ["Feedback de rascunho, sem aprovação de merge."] : []),
+  ];
+  const draftBlockers =
+    event === "COMMENT" && verdict.verdict !== "approve"
+      ? findings.filter((finding) => finding.blocking !== false)
+      : [];
+  if (draftBlockers.length) body.push(`**Bloqueios**\n${draftBlockers.map(point).join("\n")}`);
+  const suggestions = findings.filter(
+    (finding) => verdict.verdict === "approve" || finding.blocking === false,
+  );
+  if (suggestions.length)
+    body.push(`**Sugestões opcionais**\n${suggestions.map(point).join("\n")}`);
   const created = (
     await client.rest.pulls.createReview({
       ...params,
       commit_id: sha,
       event,
-      body:
-        event === "COMMENT"
-          ? `${draftMarker}
-Revisão de rascunho (não vale como aprovação para merge).
-
-${body}`
-          : body,
+      body: body.join("\n\n"),
       comments:
         event !== "REQUEST_CHANGES"
           ? []

@@ -66,7 +66,9 @@ it("maps the verdict and inline comments to a real review pinned to the reviewed
     pull_number: 7,
     commit_id: HEAD,
     event: "REQUEST_CHANGES",
-    body: expect.stringContaining("Optional wording adjustment."),
+    body: expect.stringMatching(
+      /Pede ajustes.*aaaaaaa[\s\S]*Sugestões opcionais[\s\S]*Optional wording adjustment\./,
+    ),
     comments: [comment],
   });
 });
@@ -113,7 +115,9 @@ it("moves approval suggestions into the summary without opening inline threads",
   const sent = gh.createReview.mock.calls[0]?.[0];
   expect(sent).toMatchObject({ event: "APPROVE", comments: [] });
   expect(sent?.body).toContain(approved.summary);
-  expect(sent?.body).toContain("src/app.ts:21 (RIGHT)");
+  expect(sent?.body).toContain("**Aprovado** · `aaaaaaa`");
+  expect(sent?.body).toContain("**Sugestões opcionais**");
+  expect(sent?.body).toContain("`src/app.ts:21`");
   expect(sent?.body).toContain("Optional: clarify the label.");
 });
 
@@ -235,7 +239,9 @@ it("publishes an explicitly requested draft as feedback, never as approval", asy
     expect.objectContaining({
       event: "COMMENT",
       commit_id: HEAD,
-      body: expect.stringContaining("codeden-requested-draft-review"),
+      body: expect.stringMatching(
+        /codeden-requested-draft-review[\s\S]*Rascunho · Sem bloqueios.*aaaaaaa[\s\S]*sem aprovação de merge/,
+      ),
     }),
   );
 });

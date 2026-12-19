@@ -290,7 +290,7 @@ export const BLOCKING_VS_FOLLOW_UPS =
 
 /** The independent reviewer of one pull request. */
 export const INLINE_REVIEW_FINDINGS =
-  "For each blocking finding on a changed line, include an inlineComments entry with blocking: true, path, diff line number, side (RIGHT for the new file or LEFT for the old file), and a concise fix. Put optional suggestions and unanchored findings in the summary; never use inlineComments for an optional suggestion. Do not post directly to GitHub; the server handles publication when enabled.";
+  "For each blocking finding on a changed line, include an inlineComments entry with blocking: true, path, diff line number, side (RIGHT for the new file or LEFT for the old file), and a concise fix. Write the summary in concise Brazilian Portuguese: on approval, one sentence saying what you checked; otherwise, one bullet per unanchored blocker (location, impact, fix), without repeating anchored comments. Keep optional suggestions separate and never claim a test ran without evidence. Never use inlineComments for an optional suggestion. Do not post directly to GitHub; the server handles publication when enabled.";
 
 export function reviewerPrompt(
   item: FactoryItem,
