@@ -1,6 +1,6 @@
 # Requested GitHub review: FutJá pilot
 
-Reuse the GitHub sync event and existing server-side formal review publisher. No new UI, credential, merge or deploy path.
+Reuse the GitHub sync event and existing server-side formal review publisher. No new credential, merge or deploy path.
 
 1. Route the existing typed GitHub review request using the newly requested login, not the PR author. The pilot is restricted to the enrolled FutJá repository and to PRs outside the factory.
 2. Confirm the request, live PR, immutable head and base, and no prior verdict. Send only the complete pinned diff to a tool-less reviewer. Missing context yields no formal review. Do not run PR code or give credentials to the reviewer.
@@ -10,3 +10,5 @@ Reuse the GitHub sync event and existing server-side formal review publisher. No
 The pilot takes an explicit FutJá PR number via CODEDEN_REQUESTED_REVIEW_PR and is off when unset. It reuses the existing repository allowlist, reviewer account and configured Claude model. It neither installs CodeDen nor changes the GitHub rules.
 
 Rollout: CODEDEN_REQUESTED_REVIEW_REPOS is an explicit comma-separated repository allowlist. It intersects the existing formal-review permission list. Existing assignments are not replayed, and opening or updating a PR alone does not count as a new request. Review does not merge or deploy.
+
+Factory visibility: display running and recent outcomes as read-only activity, outside the merge pipeline. A manually requested draft is reviewed on the exact commit and receives comment-only feedback, never approval. Once ready, a new request can receive a formal review. An existing factory item retains ownership to avoid a second reviewer.

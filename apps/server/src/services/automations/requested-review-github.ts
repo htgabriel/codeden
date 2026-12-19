@@ -64,9 +64,9 @@ export function githubRequestedReview(
           patch: file.patch ?? null,
         }));
       }),
-    alreadyReviewed: (pr, login) =>
+    alreadyReviewed: (pr, login, draft) =>
       github.client.run((client) =>
-        hasFormalReview(client, repoOf(pr), pr.number, pr.head ?? "", login),
+        hasFormalReview(client, repoOf(pr), pr.number, pr.head ?? "", login, draft),
       ),
     assess: async (projectId, diff) => {
       const tuning = factory.loop(projectId)?.tuning;
@@ -80,10 +80,11 @@ export function githubRequestedReview(
         timeoutMs: 120_000,
       });
     },
-    publish: async (pr, base, verdict) => {
+    publish: async (pr, base, verdict, draft) => {
       const client = await github.reviewerOctokit();
       await submitFormalReview(client, repoOf(pr), pr.number, pr.head ?? "", verdict, {
         requestedAtBase: base,
+        draftFeedback: draft,
       });
     },
   });
