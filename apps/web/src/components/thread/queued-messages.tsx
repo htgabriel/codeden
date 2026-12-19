@@ -1,15 +1,22 @@
 import type { Attachment, QueuedMessage, Session } from "@codeden/contracts";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileText, ListOrdered, Pencil, SendHorizontal, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ImageGallery, ImageThumbnail } from "@/components/common/image-viewer";
+import { useNow } from "@/components/factory-view/hooks";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useClient } from "@/lib/api";
 import { attachmentGallery } from "@/lib/attachments";
+import { ageShort } from "@/lib/format";
+import { useTranslation } from "@/lib/i18n";
 import { useSnapshotData } from "@/lib/queries";
 import { queueKey, queuePosition, senderLabel, useQueuedMessages } from "@/lib/queue";
+import { cn } from "@/lib/utils";
+
+/** A message waiting this long says so in the tray's header: delivery may be stuck (#657). */
+const LONG_WAIT_MS = 10 * 60_000;
 
 function attachmentName(attachment: Attachment): string {
   if (attachment.type === "file") return attachment.name ?? attachment.path;
@@ -27,12 +34,13 @@ function Thumbnail({
   image: number;
   src: string | undefined;
 }) {
+  const { t } = useTranslation();
   if (image >= 0 && src) {
     return (
       <ImageThumbnail index={image} className="rounded-md">
         <img
           src={src}
-          alt={attachment.name ?? "Attached image"}
+          alt={attachment.name ?? t("workbench.queue.attachedImage")}
           className="block size-8 rounded-md border border-border object-cover"
         />
       </ImageThumbnail>
@@ -58,13 +66,14 @@ function QueuedRow({
   index: number;
   canSteer: boolean;
 }) {
+  const { t } = useTranslation();
   const client = useClient();
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
   const refresh = () => queryClient.invalidateQueries({ queryKey: queueKey(session.id) });
   // A 409 means delivery took the message first: say so and let the list catch up.
   const onError = (e: Error) => {
-    toast.error(e.message || "Couldn't change the queued message");
+    toast.error(e.message || t("workbench.queue.changeFailed"));
     void refresh();
   };
   const edit = useMutation({
@@ -83,7 +92,7 @@ function QueuedRow({
   const sendNow = useMutation({
     mutationFn: () => client.queue.sendNow(session.id, message.id),
     onSuccess: () => {
-      toast("Sent to the running turn");
+      toast(t("orchestrator.composer.sentToTurn"));
       void refresh();
     },
     onError,
@@ -104,7 +113,7 @@ function QueuedRow({
     <li
       className="group flex items-start gap-2.5 px-3 py-2"
       data-testid="queued-message"
-      aria-label={`${queuePosition(index)} queued message`}
+      aria-label={t("workbench.queue.rowLabel", { position: queuePosition(index) })}
     >
       <span className="mt-0.5 w-9 shrink-0 text-3xs font-medium text-muted-foreground uppercase">
         {queuePosition(index)}
@@ -121,7 +130,7 @@ function QueuedRow({
           <div className="space-y-1.5">
             <Textarea
               autoFocus
-              aria-label="Edit queued message"
+              aria-label={t("workbench.queue.editLabel")}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -132,10 +141,10 @@ function QueuedRow({
             />
             <div className="flex gap-1.5">
               <Button size="xs" onClick={save} disabled={busy}>
-                Save
+                {t("workbench.queue.save")}
               </Button>
               <Button size="xs" variant="ghost" onClick={() => setDraft(null)}>
-                Cancel
+                {t("common.cancel")}
               </Button>
             </div>
           </div>
@@ -165,8 +174,8 @@ function QueuedRow({
             <Button
               size="icon-xs"
               variant="ghost"
-              aria-label="Send now"
-              title="Send now, into the running turn"
+              aria-label={t("workbench.queue.sendNow")}
+              title={t("workbench.queue.sendNowHint")}
               disabled={busy}
               onClick={() => sendNow.mutate()}
             >
@@ -176,8 +185,8 @@ function QueuedRow({
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label="Edit"
-            title="Edit"
+            aria-label={t("workbench.queue.edit")}
+            title={t("workbench.queue.edit")}
             disabled={busy}
             onClick={() => setDraft(message.input.text)}
           >
@@ -186,8 +195,8 @@ function QueuedRow({
           <Button
             size="icon-xs"
             variant="ghost"
-            aria-label="Delete"
-            title="Delete"
+            aria-label={t("workbench.queue.delete")}
+            title={t("workbench.queue.delete")}
             disabled={busy}
             onClick={() => remove.mutate()}
           >
@@ -203,19 +212,30 @@ function QueuedRow({
  * Messages waiting for the running turn to end, just above the composer: each with its
  * position, sender, text and thumbnails, and edit, delete and send-now actions. Send-now
  * steers the running turn, so it shows only while a turn runs on a provider that can steer.
- * A delivered message leaves the tray and shows in the transcript.
+ * A delivered message leaves the tray and shows in the transcript. The header says how long
+ * the next message has waited, in the waiting colour once that is long.
  */
-export function QueuedMessages({ session, running }: { session: Session; running: boolean }) {
+export const QueuedMessages = memo(function QueuedMessages({
+  session,
+  running,
+}: {
+  session: Session;
+  running: boolean;
+}) {
+  const { t } = useTranslation();
   const { data: messages = [] } = useQueuedMessages(session.id);
   const providerCanSteer = useSnapshotData(
     (s) => s.runner.providers.find((p) => p.id === session.provider)?.capabilities.steer ?? false,
     false,
   );
   const canSteer = running && providerCanSteer;
+  const now = useNow();
   if (messages.length === 0) return null;
+  const next = messages[0]?.createdAt;
+  const waited = next ? now - Date.parse(next) : 0;
   return (
     <section
-      aria-label="Queued messages"
+      aria-label={t("workbench.queue.label")}
       data-testid="queued-messages"
       className="mx-auto w-full max-w-[46rem] px-6 pb-2"
     >
@@ -223,7 +243,18 @@ export function QueuedMessages({ session, running }: { session: Session; running
         <div className="flex items-center gap-1.5 border-b border-border/70 px-3 py-1.5 text-3xs text-muted-foreground">
           <ListOrdered className="size-3" />
           <span className="font-medium text-foreground/80">{messages.length} queued</span>
-          <span>· sent one at a time when the current turn ends</span>
+          <span>{t("workbench.queue.oneAtATime")}</span>
+          {next && waited >= 60_000 && (
+            <span
+              className={cn(
+                "ml-auto shrink-0 tabular-nums",
+                waited >= LONG_WAIT_MS && "font-medium text-status-waiting",
+              )}
+              title={t("extra.queued.nextAt", { when: new Date(next).toLocaleString() })}
+            >
+              next waiting {ageShort(next, now)}
+            </span>
+          )}
         </div>
         <ul className="max-h-64 divide-y divide-border/60 overflow-y-auto scroll-thin">
           {messages.map((m, i) => (
@@ -233,4 +264,4 @@ export function QueuedMessages({ session, running }: { session: Session; running
       </div>
     </section>
   );
-}
+});

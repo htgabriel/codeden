@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, isAbsolute, relative, resolve } from "node:path";
+import { basename, extname, isAbsolute, relative, resolve } from "node:path";
 import type { GitHubRepo, Session } from "@codeden/contracts";
+import { imageInfo } from "@codeden/providers";
 import { type ArtifactService, MAX_ATTACHMENT_BYTES } from "../artifacts";
 import { badRequest, forbidden, notFound } from "../errors";
 import { realPathOf } from "../files/path-guard";
@@ -76,6 +77,14 @@ export async function readEvidence(
       continue;
     }
     files.push(readLocalEvidence(session, artifacts, source, roots, cwd, home));
+  }
+
+  // A caller-supplied artifact name can drop the original extension. The evidence comment
+  // and factory check need a raster image extension, so infer it from the file header.
+  for (const file of files) {
+    if (extname(file.name)) continue;
+    const image = imageInfo(file.bytes);
+    if (image) file.name += `.${image.format}`;
   }
 
   // The exact names they go out under: `-2` for a repeated name can make one look secret.

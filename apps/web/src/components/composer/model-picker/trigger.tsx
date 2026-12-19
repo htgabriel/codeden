@@ -1,11 +1,19 @@
-import type { ProviderInfo, ReasoningEffort } from "@codeden/contracts";
-import { ChevronDown, Sparkles } from "lucide-react";
+import type { ModelSpeed, ProviderInfo, ReasoningEffort } from "@codeden/contracts";
+import { ChevronDown, Sparkles, Zap } from "lucide-react";
 import type { ComponentProps } from "react";
 import { ProviderMark } from "@/components/common/bits";
 import { Button } from "@/components/ui/button";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { EffortGlyph } from "./effort-glyph";
-import { DEFAULT_MODEL_ID, EFFORT_NAME, modelName, type ResolvedModel, triggerText } from "./logic";
+import {
+  DEFAULT_MODEL_ID,
+  EFFORT_NAME,
+  modelName,
+  type ResolvedModel,
+  SPEED_NAME,
+  triggerText,
+} from "./logic";
 
 export const TRIGGER_CLASS =
   "h-7 gap-1.5 px-2 text-xs font-normal text-muted-foreground hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground";
@@ -17,6 +25,7 @@ export function PickerTrigger({
   resolved,
   modelId,
   effort,
+  speed,
   levels,
   placeholder,
   ready,
@@ -29,32 +38,38 @@ export function PickerTrigger({
   /** Shown when the provider (and so the model) isn't known to the runner. */
   modelId: string | null;
   effort: ReasoningEffort | null;
+  speed?: ModelSpeed | null;
   levels: ReasoningEffort[];
   placeholder: string;
   ready: boolean;
 }) {
+  const { t } = useTranslation();
   // Without the provider's list (runner offline) the stored id is all there is to show.
   const unlisted =
-    modelId === null || modelId === DEFAULT_MODEL_ID ? `${providerId} · Default` : modelId;
+    modelId === null || modelId === DEFAULT_MODEL_ID
+      ? t("workbench.picker.providerDefault", { provider: providerId ?? "" })
+      : modelId;
   const text = providerId ? (provider ? triggerText(provider, resolved) : unlisted) : placeholder;
   const name = providerId
     ? provider
       ? [provider.displayName, modelName(resolved)].filter(Boolean).join(" ")
       : unlisted
     : placeholder;
-  const label = [
-    `Provider and model: ${name}`,
-    effort ? `${EFFORT_NAME[effort]} effort` : null,
-    ready ? null : "provider not ready",
-  ]
+  const extra = [
+    effort ? t("workbench.picker.effortLabel", { effort: EFFORT_NAME[effort] }) : null,
+    speed ? `${SPEED_NAME[speed]} speed` : null,
+    ready ? null : t("workbench.picker.providerNotReady"),
+  ];
+  const label = [t("workbench.picker.providerAndModel", { name }), ...extra]
     .filter(Boolean)
     .join(", ");
+  const title = [name, ...extra].filter(Boolean).join(", ");
   return (
     <Button
       variant="ghost"
       size="sm"
       aria-label={label}
-      title={label.replace("Provider and model: ", "")}
+      title={title}
       // Shrinks in a narrow composer: the model name truncates before anything overflows.
       className={cn(TRIGGER_CLASS, "min-w-0 shrink", className)}
       {...props}
@@ -77,6 +92,12 @@ export function PickerTrigger({
         <span className="flex shrink-0 items-center gap-1.5 pl-0.5">
           <EffortGlyph level={levels.indexOf(effort) + 1} of={levels.length} />
           {EFFORT_NAME[effort]}
+        </span>
+      )}
+      {speed && speed !== "standard" && (
+        <span className="flex shrink-0 items-center gap-1">
+          <Zap className="size-3.5 fill-current text-amber-600 dark:text-amber-400" aria-hidden />
+          {speed === "ultrafast" && "Ultra"}
         </span>
       )}
       <ChevronDown className="size-3 shrink-0 opacity-50" aria-hidden />

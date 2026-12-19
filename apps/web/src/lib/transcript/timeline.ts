@@ -1,5 +1,6 @@
 import type { FollowupSuggestion, Item, ItemOf, ToolCallItem, ToolKind } from "@codeden/contracts";
-import type { ItemEntry, TranscriptState, TurnState } from "./reducer";
+import { i18n } from "@/lib/i18n";
+import type { TranscriptState, TurnState } from "./reducer";
 import { threadItems } from "./reducer";
 
 /** One work entry inside a work group: a tool call or a reasoning block. */
@@ -145,6 +146,47 @@ export function buildTimeline(state: TranscriptState, threadId: string): Timelin
   return rows;
 }
 
+/**
+ * True when two rows render the same: the same items (the reducer keeps an unchanged item's
+ * object), streaming state and turn facts. `buildTimeline` makes new row objects on every
+ * transcript change, so the transcript compares rows with this to re-render only the rows that
+ * changed while an agent streams.
+ */
+export function sameRow(a: TimelineRow, b: TimelineRow): boolean {
+  if (a === b) return true;
+  if (a.type !== b.type || a.key !== b.key) return false;
+  switch (a.type) {
+    case "user":
+    case "hook":
+    case "card":
+      return a.item === (b as typeof a).item;
+    case "assistant": {
+      const o = b as typeof a;
+      return a.item === o.item && a.streaming === o.streaming;
+    }
+    case "work": {
+      const o = b as typeof a;
+      return (
+        a.live === o.live &&
+        a.turnId === o.turnId &&
+        a.entries.length === o.entries.length &&
+        a.entries.every((e, i) => e === o.entries[i])
+      );
+    }
+    case "working":
+      return a.turn.startedAt === (b as typeof a).turn.startedAt;
+    case "turn-end": {
+      const o = b as typeof a;
+      return (
+        a.turn === o.turn &&
+        a.filesChanged === o.filesChanged &&
+        a.durationMs === o.durationMs &&
+        a.latest === o.latest
+      );
+    }
+  }
+}
+
 /** Index of the row showing `itemId` (a work group shows several items), or -1. */
 export function rowIndexOfItem(rows: TimelineRow[], itemId: string): number {
   return rows.findIndex((row) => {
@@ -162,20 +204,51 @@ export function rowIndexOfItem(rows: TimelineRow[], itemId: string): number {
   });
 }
 
-/** Follow-up suggestions of the latest completed turn, if it's the last turn (§7.5). */
-export function latestFollowups(
+/** A follow-up suggestion still on offer, keyed by its item and position (`<itemId>:<index>`). */
+export interface OpenFollowup {
+  key: string;
+  suggestion: FollowupSuggestion;
+}
+
+/** How many of the latest turns with suggestions still offer theirs, and how many chips at most. */
+const FOLLOWUP_TURNS = 3;
+const MAX_OPEN_FOLLOWUPS = 6;
+
+/**
+ * The follow-up suggestions still on offer (§7.5): those of the latest completed turns that
+ * suggested some (the last three), newest first, without the ones used or dismissed (`done`),
+ * each prompt once, at most six. A suggestion stays until it is used or dismissed, so picking one
+ * never drops the others.
+ */
+export function openFollowups(
   state: TranscriptState,
   threadId: string,
-): FollowupSuggestion[] | null {
+  done: ReadonlySet<string>,
+): OpenFollowup[] {
   const thread = state.threads[threadId];
-  const lastTurnId = thread?.turnIds.at(-1);
-  if (!lastTurnId || state.turns[lastTurnId]?.status !== "completed") return null;
-  const items: ItemEntry[] = threadItems(state, threadId).filter((e) => e.turnId === lastTurnId);
-  for (let i = items.length - 1; i >= 0; i--) {
-    const item = items[i]?.item;
-    if (item?.kind === "followups") return item.suggestions;
+  if (!thread) return [];
+  // Each turn's last suggestions.
+  const byTurn = new Map<string, ItemOf<"followups">>();
+  for (const { item, turnId } of threadItems(state, threadId)) {
+    if (item.kind === "followups") byTurn.set(turnId, item);
   }
-  return null;
+  const open: OpenFollowup[] = [];
+  const prompts = new Set<string>();
+  let turns = 0;
+  for (const turnId of [...thread.turnIds].reverse()) {
+    const item = byTurn.get(turnId);
+    if (!item || state.turns[turnId]?.status !== "completed") continue;
+    if (++turns > FOLLOWUP_TURNS) break;
+    item.suggestions.forEach((suggestion, index) => {
+      const key = `${item.id}:${index}`;
+      if (open.length >= MAX_OPEN_FOLLOWUPS || done.has(key) || prompts.has(suggestion.prompt)) {
+        return;
+      }
+      prompts.add(suggestion.prompt);
+      open.push({ key, suggestion });
+    });
+  }
+  return open;
 }
 
 /** Final assistant message of a turn (for read-aloud). */
@@ -189,17 +262,6 @@ export function finalAssistantText(state: TranscriptState, turnId: string): stri
   }
   return null;
 }
-
-const KIND_VERBS: Record<ToolKind, [string, string, string]> = {
-  command: ["Ran", "command", "commands"],
-  file_edit: ["Edited", "file", "files"],
-  file_read: ["Read", "file", "files"],
-  search: ["Searched", "time", "times"],
-  web: ["Fetched", "page", "pages"],
-  mcp: ["Called", "tool", "tools"],
-  browser: ["Used the browser", "time", "times"],
-  other: ["Ran", "action", "actions"],
-};
 
 const KIND_PRIORITY: ToolKind[] = [
   "file_edit",
@@ -227,24 +289,23 @@ export function summarizeWork(steps: WorkStep[]): string {
       counts.set("file_edit", (counts.get("file_edit") ?? 0) + Math.max(1, e.changes.length));
     } else counts.set(e.toolKind, (counts.get(e.toolKind) ?? 0) + 1);
   }
-  if (counts.size === 0) return thoughts > 1 ? `Thought ${thoughts} times` : "Thought";
+  const t = i18n.t;
+  if (counts.size === 0) return t("messages.work.thought", { count: Math.max(thoughts, 1) });
   const kinds = KIND_PRIORITY.filter((k) => counts.has(k));
   const parts = kinds.slice(0, 2).map((k, i) => {
-    const n = counts.get(k) ?? 0;
-    const [verb, one, many] = KIND_VERBS[k];
-    const v = i === 0 ? verb : verb.toLowerCase();
-    return k === "browser"
-      ? `${v} ${n > 1 ? `${n} ${many}` : ""}`.trim()
-      : `${v} ${n} ${n === 1 ? one : many}`;
+    const text = t(`messages.work.${k}`, { count: counts.get(k) ?? 0 });
+    return i === 0 ? text : text.charAt(0).toLowerCase() + text.slice(1);
   });
   const rest = kinds.slice(2).reduce((sum, k) => sum + (counts.get(k) ?? 0), 0);
-  if (rest > 0) return `${parts.join(", ")} and ${rest} more`;
-  return parts.join(" and ").replace(/^(\w)/, (m) => m.toUpperCase());
+  const [a = "", b] = parts;
+  if (rest > 0) return t("messages.work.twoAndMore", { a, b: b ?? "", count: rest });
+  const text = b === undefined ? a : t("messages.work.two", { a, b });
+  return text.replace(/^(\w)/, (m) => m.toUpperCase());
 }
 
 /** "1 hook ran", "3 hooks ran". */
 export function hooksRan(n: number): string {
-  return `${n} ${n === 1 ? "hook" : "hooks"} ran`;
+  return i18n.t("messages.work.hooks", { count: n });
 }
 
 /** What a work group shows, in order: a step, or a run of hooks that succeeded one after another. */

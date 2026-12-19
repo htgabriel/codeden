@@ -51,12 +51,20 @@ describe("what factory work needs from a person (#265)", () => {
       expect(factoryNeed(item({ stage }), at)).toBeNull();
   });
 
+  it("leaves out work stopped on purpose unless it still holds an open PR (#656)", () => {
+    const at = { now: NOW, ownsOpenPr: false, stoppedOnPurpose: true };
+    // Waiting on other work, or superseded: the PM's call, with nothing in the inbox.
+    expect(factoryNeed(item({}), at)).toBeNull();
+    // Its open PR still waits on a person.
+    expect(factoryNeed(item({}), { ...at, ownsOpenPr: true })).toBe("retry");
+  });
+
   it("says what is needed in a few words", () => {
     expect(factoryNeedLabel("merge", { attempts: 0, prNumber: 12 })).toBe(
       "Review and merge PR #12",
     );
     expect(factoryNeedLabel("retry", { attempts: 3, prNumber: 12 })).toBe(
-      "Retry: stopped after 3 review rounds",
+      "Retry: stopped after 3 revise rounds",
     );
     expect(factoryNeedLabel("retry", { attempts: 0, prNumber: 12 })).toBe(
       "Retry: stopped with PR #12 open",

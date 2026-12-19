@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useSettings } from "@/components/settings/settings-ui";
 import { useClient } from "@/lib/api";
+import { i18n } from "@/lib/i18n";
 import { isTyping, leavesTypingAlone, matchesCombo, shortcut } from "@/lib/shortcuts";
 import { createCloudStt } from "@/lib/voice/cloud-stt";
-import { stt as browserStt, type SpeechToText } from "@/lib/voice/engines";
+import { stt as browserStt, type DictationContext, type SpeechToText } from "@/lib/voice/engines";
 import { separator } from "@/lib/voice/segment-queue";
 
 /** `listening` while the microphone is on; `finishing` while the last text is still coming. */
@@ -78,11 +79,14 @@ export function useDictation({
   baseText,
   onText,
   language,
+  target,
   engine: override,
 }: {
   baseText: string;
   onText: (text: string) => void;
   language?: string | null;
+  /** The session or project being written to, so the engine can be told its words. */
+  target?: Omit<DictationContext, "textBefore">;
   engine?: SpeechToText;
 }): Dictation {
   const engine = useDictationEngine(override);
@@ -116,6 +120,7 @@ export function useDictation({
     level.set(null);
     engine.start({
       language,
+      context: { ...target, textBefore: typed },
       onText: (text) => {
         setDraft(text.draft);
         if (text.final || text.draft) setHeard(true);
@@ -132,7 +137,7 @@ export function useDictation({
       onError: (message) => {
         // The engine still ends after an error; until then the last segments may come back.
         if (phaseRef.current !== "idle") move(engine.finishesAfterStop ? "finishing" : "idle");
-        toast.error("Dictation stopped", { description: message });
+        toast.error(i18n.t("workbench.composer.dictationStopped"), { description: message });
       },
     });
   };

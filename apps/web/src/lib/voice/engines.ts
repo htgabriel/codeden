@@ -1,3 +1,4 @@
+import { i18n } from "@/lib/i18n";
 /**
  * Voice engines (§11.3) sit behind small interfaces so cloud or local engines can be swapped in.
  * The browser implementations are the defaults.
@@ -12,6 +13,18 @@ export interface DictationText {
    * or segments that came back ahead of one still being transcribed.
    */
   draft: string;
+}
+
+/**
+ * What a dictation is about, for engines that take hints (local Whisper): the session or
+ * project being written to, whose words the server looks up, and the text before it.
+ */
+export interface DictationContext {
+  sessionId?: string;
+  /** Before a session exists (a new session's composer). */
+  projectId?: string;
+  /** The composer's text before this dictation. */
+  textBefore?: string;
 }
 
 export interface SpeechToText {
@@ -29,6 +42,7 @@ export interface SpeechToText {
    */
   start(opts: {
     language?: string | null;
+    context?: DictationContext;
     onText: (text: DictationText) => void;
     /** The microphone's input level (RMS, 0..1), from engines that can measure it. */
     onLevel?: (level: number) => void;
@@ -112,8 +126,7 @@ function markBrowserSttFailed(): void {
   }
 }
 
-export const BROWSER_STT_UNAVAILABLE =
-  "Browser speech recognition isn't available here. Choose Local (Whisper) in Settings > Voice.";
+export const browserSttUnavailable = () => i18n.t("messages.voice.browserSttUnavailable");
 
 export function createBrowserStt(): SpeechToText {
   const Ctor = recognitionCtor();
@@ -126,7 +139,7 @@ export function createBrowserStt(): SpeechToText {
     finishesAfterStop: false,
     start({ language, onText, onEnd, onError }) {
       if (!Ctor) {
-        onError(BROWSER_STT_UNAVAILABLE);
+        onError(browserSttUnavailable());
         return;
       }
       rec = new Ctor();
@@ -148,10 +161,10 @@ export function createBrowserStt(): SpeechToText {
       rec.onerror = (e) => {
         if (SERVICE_ERRORS.has(e.error)) {
           markBrowserSttFailed();
-          onError(BROWSER_STT_UNAVAILABLE);
+          onError(browserSttUnavailable());
           return;
         }
-        onError(e.error === "not-allowed" ? "Microphone access was blocked." : e.error);
+        onError(e.error === "not-allowed" ? i18n.t("messages.voice.micBlocked") : e.error);
       };
       rec.onend = () => {
         rec = null;

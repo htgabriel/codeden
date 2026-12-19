@@ -5,15 +5,17 @@ import type { FactoryFailureKind } from "./factory-prs";
 /**
  * "Needs you" (§10.1): the one definition of factory work that waits on a person. The Factory
  * view's lane and header count and the daily digest's "Waiting on you" all use it, so they
- * agree. Work the factory finishes or recovers by itself never counts.
+ * agree. Work the factory finishes or recovers by itself never counts, and neither does work
+ * stopped on purpose that holds no open pull request: that was the PM's call (or yours), and
+ * nothing about it reaches the inbox.
  */
 
 /**
  * What a person has to do:
  * - `merge`: review and merge its pull request (escalated, or every check passed and the
  *   factory doesn't merge it);
- * - `retry`: it stopped with its pull request still open (out of review rounds, or stuck);
- * - `retry_or_dismiss`: it stopped without a pull request;
+ * - `retry`: it stopped with its pull request still open (out of revise rounds, or stuck);
+ * - `retry_or_dismiss`: it stopped without a pull request (not on purpose);
  * - `answer`: its agent asked a question or for an approval;
  * - `approve_spec`: its feature spec waits for a person to approve it or ask for changes
  *   (`FactoryTuning.specApproval`).
@@ -48,6 +50,11 @@ export interface FactoryNeedContext {
   ownsOpenPr: boolean;
   /** A failure outside its code that the loop still puts back by itself. */
   recovering?: boolean;
+  /**
+   * It failed as a stop made on purpose (`FactoryWorkItem.stoppedOnPurpose`): without an open
+   * pull request, nothing waits on a person.
+   */
+  stoppedOnPurpose?: boolean;
   /** Its pull request waits for a person to merge it. */
   prWaitsForYou?: boolean;
   /** Its agent waits on a person (a question or an approval). */
@@ -73,6 +80,8 @@ export function factoryNeed(
   if (item.stage === "failed") {
     if (ctx.recovering) return null;
     if (ctx.ownsOpenPr) return "retry";
+    // The PM's call (or yours), such as waiting on other work: only a Retry runs it again.
+    if (ctx.stoppedOnPurpose) return null;
     const at = Date.parse(item.finishedAt ?? item.updatedAt);
     return ctx.now - at < FACTORY_FAILED_SHOWN_MS ? "retry_or_dismiss" : null;
   }
@@ -83,7 +92,7 @@ export function factoryNeed(
   return null;
 }
 
-/** The need in a few words, e.g. "Review and merge PR #12" or "Retry: stopped after 3 review rounds". */
+/** The need in a few words, e.g. "Review and merge PR #12" or "Retry: stopped after 3 revise rounds". */
 export function factoryNeedLabel(
   kind: FactoryNeedKind,
   item: Pick<FactoryNeedItem, "attempts"> & { prNumber: number | null },
@@ -94,7 +103,7 @@ export function factoryNeedLabel(
       return `Review and merge ${pr}`;
     case "retry":
       return item.attempts > 0
-        ? `Retry: stopped after ${item.attempts} review round${item.attempts === 1 ? "" : "s"}`
+        ? `Retry: stopped after ${item.attempts} revise round${item.attempts === 1 ? "" : "s"}`
         : `Retry: stopped with ${pr} open`;
     case "retry_or_dismiss":
       return "Retry or dismiss: stopped without a pull request";

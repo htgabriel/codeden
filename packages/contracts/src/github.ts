@@ -203,6 +203,15 @@ export const GithubPrDetails = GithubPr.extend({
   changedFiles: z.int().nonnegative(),
   /** GitHub's merge state when it was read (see `PrMergeState`); absent from older servers. */
   mergeState: PrMergeState.optional(),
+  /** Open GitHub review conversations for formal-review projects. Null means the read failed. */
+  unresolvedReviewThreads: z
+    .array(
+      z.object({ path: z.string(), line: z.int().positive().nullable(), url: z.url().nullable() }),
+    )
+    .nullable()
+    .optional(),
+  /** Exact-head CI or approval blocker used by the merge endpoint; absent outside formal review. */
+  formalMergeBlocker: z.string().nullable().optional(),
   /** Every changed file GitHub lists (up to 3000), without patches (see `/api/prs/:id/diff`). */
   files: z.array(GithubPrFile),
 });

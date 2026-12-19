@@ -1,6 +1,6 @@
 import type { Session, UserInputInit } from "@codeden/contracts";
 import { useMutation } from "@tanstack/react-query";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Bot } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { toInputAttachments } from "@/components/composer/attachments";
@@ -15,9 +15,10 @@ import { ThreadView } from "@/components/thread/thread-view";
 import { Button } from "@/components/ui/button";
 import { useClient } from "@/lib/api";
 import type { OrchestrationRole } from "@/lib/api/feature-apis";
+import { useTranslation } from "@/lib/i18n";
 import { useProject, useSnapshotData } from "@/lib/queries";
 import { getDraft, useComposerStore } from "@/stores/composer";
-import { ReadOnlyBadge, RoleBadge } from "./role-badge";
+import { ReadOnlyBadge } from "./role-badge";
 
 /** Composer draft key while the role session does not exist yet. */
 export const roleDraftKey = (role: OrchestrationRole, projectId: string | null) =>
@@ -61,6 +62,7 @@ export function StartComposer({
   projectId: string | null;
 }) {
   const client = useClient();
+  const { t } = useTranslation();
   const key = roleDraftKey(role, projectId);
   const draft = useComposerStore((s) => getDraft(s, key));
   const { setText, clear } = useComposerStore.getState();
@@ -70,7 +72,7 @@ export function StartComposer({
     onMutate: () => clear(key),
     onError: (e, input) => {
       setText(key, input.text);
-      toast.error("Message not sent", { description: e.message });
+      toast.error(t("orchestrator.composer.notSent"), { description: e.message });
     },
   });
   const canSend = canSendDraft(draft);
@@ -81,7 +83,7 @@ export function StartComposer({
   return (
     <ComposerBox
       draftKey={key}
-      placeholder={composerPlaceholders[role]}
+      placeholder={t(composerPlaceholders[role])}
       onKeyDown={(e) => {
         if (!isSendKey(e)) return;
         e.preventDefault();
@@ -89,7 +91,9 @@ export function StartComposer({
       }}
       options={
         <span className="px-2 text-2xs text-muted-foreground">
-          The first message starts the {role === "orchestrator" ? "orchestrator" : "PM"}.
+          {role === "orchestrator"
+            ? t("orchestrator.roleChat.firstMessageOrchestrator")
+            : t("orchestrator.roleChat.firstMessagePm")}
         </span>
       }
     >
@@ -98,7 +102,7 @@ export function StartComposer({
         className="rounded-full transition-transform hover:scale-105"
         onClick={submit}
         disabled={!canSend || send.isPending}
-        aria-label="Send"
+        aria-label={t("orchestrator.composer.send")}
       >
         <ArrowUp />
       </Button>
@@ -114,29 +118,38 @@ export function RoleChat({
   kind: role,
   projectId,
   empty,
+  overview,
 }: {
   /** Which role chat: the orchestrator or a project's PM. */
   kind: OrchestrationRole;
   projectId: string | null;
   /** Empty-state content; gets the composer draft key suggestions should write to. */
   empty: (draftKey: string) => ReactNode;
+  overview?: ReactNode;
 }) {
+  const { t } = useTranslation();
   const session = useRoleSession(role, projectId);
   const project = useProject(projectId);
-  if (session) return <ThreadView sessionId={session.id} empty={empty(session.id)} />;
+  if (session)
+    return <ThreadView overview={overview} sessionId={session.id} empty={empty(session.id)} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="role-chat-start">
-      <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
+      <header className="flex h-[var(--page-bar)] shrink-0 items-center gap-2.5 border-b border-border px-4">
         <MobileNavButton />
-        <RoleBadge role={role} />
-        <h1 className="truncate text-[14px] font-medium">
+        <Bot data-role={role} aria-hidden className="size-4 shrink-0 text-primary" />
+        <h1 className="truncate text-base font-semibold tracking-tight">
           {role === "orchestrator"
-            ? "Orchestrator"
-            : `${project?.name ?? "Project"} · Project manager`}
+            ? t("orchestrator.roleBadge.orchestrator")
+            : t("orchestrator.roleChat.pmTitle", {
+                project: project?.name ?? t("orchestrator.roleChat.project"),
+              })}
         </h1>
-        <span className="text-2xs text-muted-foreground">Not started</span>
+        <span className="text-2xs text-muted-foreground">
+          {t("orchestrator.roleChat.notStarted")}
+        </span>
         <ReadOnlyBadge className="ml-auto" />
       </header>
+      {overview}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {empty(roleDraftKey(role, projectId))}
       </div>

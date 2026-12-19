@@ -4,26 +4,9 @@ import { Check, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useClient } from "@/lib/api";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { PlanApprovalCard } from "./plan-approval-card";
-
-const actionLabel: Record<ItemOf<"approval_request">["action"], string> = {
-  command: "Command",
-  file_change: "File change",
-  outside_worktree: "Outside the worktree",
-  network: "Network access",
-  git_destructive: "Destructive git",
-  secrets: "Secrets access",
-  tool: "Tool",
-  plan: "Plan",
-  other: "Action",
-};
-
-const decisionLabel: Record<ApprovalDecision, string> = {
-  allow_once: "Approved once",
-  allow_session: "Always allowed this session",
-  deny: "Denied",
-};
 
 /**
  * An approval the agent is waiting on (§11.2), answerable inline. Plan approvals (plan mode)
@@ -55,12 +38,13 @@ function ActionApprovalCard({
   sessionId: string;
   compact: boolean;
 }) {
+  const { t } = useTranslation();
   const client = useClient();
   const pending = item.status === "in_progress";
   const decide = useMutation({
     mutationFn: (decision: ApprovalDecision) =>
       client.respond(sessionId, item.requestId, { kind: "approval", decision }),
-    onError: (e) => toast.error("Couldn't send the decision", { description: e.message }),
+    onError: (e) => toast.error(t("inbox.approval.sendFailed"), { description: e.message }),
   });
 
   if (!pending) {
@@ -73,8 +57,12 @@ function ActionApprovalCard({
         />
         <span className="min-w-0 truncate">{item.title}</span>
         <span className="ml-auto shrink-0 text-2xs">
-          {item.decision ? decisionLabel[item.decision] : "Cancelled"}
-          {item.decidedBy && item.decidedBy !== "user" ? ` by ${item.decidedBy}` : ""}
+          {item.decision
+            ? t(`inbox.approval.decisions.${item.decision}`)
+            : t("inbox.approval.cancelled")}
+          {item.decidedBy && item.decidedBy !== "user"
+            ? t("inbox.approval.by", { who: item.decidedBy })
+            : ""}
         </span>
       </div>
     );
@@ -83,23 +71,21 @@ function ActionApprovalCard({
   const busy = decide.isPending || decide.isSuccess;
   const args = toolArguments(item);
   return (
-    <div className="overflow-hidden rounded-xl border border-status-waiting/30 bg-card shadow-[0_0_0_4px] shadow-status-waiting/[0.06] animate-rise">
-      <div className="flex items-center gap-2 border-b border-status-waiting/15 bg-status-waiting/[0.07] px-3.5 py-2">
+    <div className="overflow-hidden rounded-2xl border border-status-waiting/35 bg-card bg-linear-to-br from-status-waiting/[0.07] to-transparent shadow-sm animate-rise">
+      <div className="flex items-center flex-wrap gap-2 px-4 pt-4 sm:px-5">
         <ShieldAlert className="size-4 text-status-waiting" />
-        <span className="text-2xs font-semibold tracking-wider text-status-waiting uppercase">
-          Approval needed
+        <span className="text-xs font-semibold text-status-waiting">
+          {t("inbox.approval.needed")}
         </span>
         <span className="ml-auto rounded-full border border-status-waiting/25 px-2 py-px text-3xs text-status-waiting/90">
-          {actionLabel[item.action]}
+          {t(`inbox.approval.actions.${item.action}`)}
         </span>
       </div>
-      <div className="space-y-2.5 px-3.5 py-3 wrap-break-word">
-        <p className="text-[14px] font-medium">{item.title}</p>
-        {item.reason && !compact && (
-          <p className="text-[13px] leading-relaxed text-muted-foreground">{item.reason}</p>
-        )}
+      <div className="space-y-3 p-4 pt-2 wrap-anywhere sm:px-5 sm:pb-5">
+        <p className="text-base font-semibold tracking-tight">{item.title}</p>
+        {item.reason && <p className="text-sm leading-relaxed text-foreground/85">{item.reason}</p>}
         {item.command && (
-          <pre className="overflow-x-auto rounded-lg border border-border bg-surface px-3 py-2 font-mono text-[12px] text-foreground/90 scroll-thin">
+          <pre className="max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg border border-border bg-surface px-3 py-2 font-mono text-[12px] text-foreground/90 scroll-thin">
             <span className="text-primary/80 select-none">$ </span>
             {item.command}
           </pre>
@@ -125,29 +111,29 @@ function ActionApprovalCard({
         )}
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
           {item.options.includes("allow_once") && (
-            <Button size="sm" disabled={busy} onClick={() => decide.mutate("allow_once")}>
-              <Check /> Approve
-            </Button>
-          )}
-          {item.options.includes("allow_session") && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => decide.mutate("allow_session")}
-            >
-              Always allow this session
+            <Button size="default" disabled={busy} onClick={() => decide.mutate("allow_once")}>
+              <Check /> {t("extra.approval.once")}
             </Button>
           )}
           {item.options.includes("deny") && (
             <Button
-              size="sm"
-              variant="ghost"
+              size="default"
+              variant="outline"
               disabled={busy}
-              className="text-muted-foreground hover:text-status-failed"
+              className="hover:text-status-failed"
               onClick={() => decide.mutate("deny")}
             >
-              Deny
+              {t("inbox.approval.deny")}
+            </Button>
+          )}
+          {item.options.includes("allow_session") && (
+            <Button
+              size="default"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => decide.mutate("allow_session")}
+            >
+              {t("inbox.approval.alwaysAllow")}
             </Button>
           )}
           {!compact && item.cwd && (

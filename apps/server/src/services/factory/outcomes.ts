@@ -84,12 +84,16 @@ export function escalate(
     note: null,
     finishedAt: ctx.now().toISOString(),
   }));
+  const outstanding = checks.filter((c) => !c.escalate && ["fail", "pending"].includes(c.state));
+  const remaining = outstanding.length
+    ? ` Still outstanding: ${outstanding.map((c) => c.detail ?? c.name).join("; ")}.`
+    : "";
   const keep = "Until then the factory keeps the pull request free of merge conflicts.";
   if (isDarkFactory(ctx, item.projectId)) {
     recordStuckDecision(ctx, current, {
-      question: `Merge pull request #${item.pr?.number ?? "?"} (${item.title}), which touches a protected area?`,
+      question: `Review protected pull request #${item.pr?.number ?? "?"} (${item.title})?`,
       decision: "Left for you: the factory never merges changes to protected areas",
-      why: `${why}. ${keep}`,
+      why: `${why}.${remaining} ${keep}`,
     });
   } else {
     raiseInbox(ctx, {
@@ -102,7 +106,7 @@ export function escalate(
       issue: item.issue,
       pr: item.pr,
       title: `Factory PR needs you: ${item.title}`,
-      body: `${why}. The factory never merges changes to protected areas; review and merge it yourself or close it. ${keep}`,
+      body: `${why}. The factory never merges changes to protected areas.${remaining} Review the checks before deciding to merge or close. ${keep}`,
     });
   }
   factoryNotice(ctx, {
@@ -118,7 +122,7 @@ export function escalate(
 }
 
 /**
- * The item is truly stuck (it used its rebuild, or CI can never run): it fails as `stuck`,
+ * The item is truly stuck (it used its rebuild or required checks remain blocked): it fails as `stuck`,
  * which never counts towards the pause, and the user and the PM hear about it.
  */
 export function markStuck(

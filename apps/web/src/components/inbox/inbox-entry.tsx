@@ -1,4 +1,4 @@
-import { type InboxItem, InboxSettlement } from "@codeden/contracts";
+import type { InboxItem } from "@codeden/contracts";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, CircleDot, GitPullRequest } from "lucide-react";
 import { ProjectTile } from "@/components/shell/sidebar/project-group";
@@ -7,12 +7,14 @@ import { QuestionCard } from "@/components/thread/cards/question-card";
 import { Markdown } from "@/components/thread/markdown";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ago } from "@/lib/format";
+import { useTranslation } from "@/lib/i18n";
+import { settledNote } from "@/lib/inbox";
 import { platform } from "@/lib/platform";
 import { useProject, useTranscript } from "@/lib/queries";
 import type { TranscriptState } from "@/lib/transcript/reducer";
 import { cn } from "@/lib/utils";
 import { FactoryInboxCard, factoryInboxKind } from "./factory-inbox";
-import { InboxActions, PrReviewStatus } from "./inbox-actions";
+import { InboxActions, PrReviewStatus, RestoreButton } from "./inbox-actions";
 import { TriageCard } from "./triage-card";
 
 /** The plan a plan approval asks about: the latest plan before it in the same turn. */
@@ -53,12 +55,6 @@ function MirroredRequest({ item }: { item: InboxItem }) {
   );
 }
 
-/** Why CodeDen settled the item by itself ("PR #12 merged"), when it did. */
-function settledNote(item: InboxItem): string | null {
-  const parsed = InboxSettlement.safeParse(item.resolution);
-  return parsed.success ? parsed.data.note : null;
-}
-
 /** DOM id of an inbox entry (a conflict card too), for scrolling it into view. */
 export function inboxEntryId(itemId: string): string {
   return `inbox-item-${itemId}`;
@@ -72,7 +68,23 @@ export const FOCUSED_ENTRY =
  * One inbox item: context line, title, body, links, and the in-place answer (§11.1). `focused`
  * highlights the item a toast's Open went to.
  */
-export function InboxEntry({ item, focused = false }: { item: InboxItem; focused?: boolean }) {
+/** An entry's checkbox while the inbox selects items (#733); disabled for one that needs an answer. */
+export interface EntrySelect {
+  checked: boolean;
+  disabled: boolean;
+  onChange: (checked: boolean) => void;
+}
+
+export function InboxEntry({
+  item,
+  focused = false,
+  select,
+}: {
+  item: InboxItem;
+  focused?: boolean;
+  select?: EntrySelect;
+}) {
+  const { t } = useTranslation();
   const project = useProject(item.projectId);
   const resolved = item.status !== "open";
   const mirrors = item.kind === "approval" || item.kind === "question";
@@ -84,13 +96,24 @@ export function InboxEntry({ item, focused = false }: { item: InboxItem; focused
       data-focused={focused || undefined}
     >
       <div className="mb-1.5 flex items-center gap-2 text-2xs text-muted-foreground">
+        {select && (
+          <input
+            type="checkbox"
+            className="size-3.5 accent-primary disabled:opacity-40"
+            aria-label={`Select ${item.title}`}
+            title={select.disabled ? t("extra.inbox.needsAnswer") : undefined}
+            checked={select.checked}
+            disabled={select.disabled}
+            onChange={(e) => select.onChange(e.target.checked)}
+          />
+        )}
         {project && <ProjectTile project={project} />}
-        <span>{project?.name ?? "Global"}</span>
+        <span>{project?.name ?? t("inbox.entry.global")}</span>
         <span className="text-muted-foreground/40">·</span>
         <span>{ago(item.createdAt)}</span>
         {item.priority === "high" && (
           <span className="rounded-full bg-status-failed/12 px-1.5 text-3xs font-medium text-status-failed">
-            high
+            {t("inbox.entry.high")}
           </span>
         )}
         <span className="ml-auto flex items-center gap-2">
@@ -118,7 +141,7 @@ export function InboxEntry({ item, focused = false }: { item: InboxItem; focused
               params={{ sessionId: item.sessionId }}
               className="flex items-center gap-0.5 hover:text-foreground"
             >
-              Session <ArrowUpRight className="size-3" />
+              {t("inbox.entry.session")} <ArrowUpRight className="size-3" />
             </Link>
           )}
         </span>
@@ -131,8 +154,17 @@ export function InboxEntry({ item, focused = false }: { item: InboxItem; focused
         <FactoryInboxCard item={item} />
       ) : (
         <div className="rounded-xl border border-border bg-card px-4 py-3">
-          <h3 className="text-[14px] font-medium">{item.title}</h3>
+          <h3 className="text-[14px] font-medium">
+            {item.kind === "pr_review"
+              ? item.title.replace(/^Ready (?:for review|to merge): /, "")
+              : item.title}
+          </h3>
           {item.body &&
+            !(
+              item.kind === "pr_review" &&
+              item.id.startsWith("inbox:factory-ready:") &&
+              !resolved
+            ) &&
             // Changed setup commands come as a code block to read before allowing them; other
             // bodies keep their line breaks (a changed automation's diff, a PM's change list).
             (item.kind === "setup_change" ? (
@@ -151,10 +183,13 @@ export function InboxEntry({ item, focused = false }: { item: InboxItem; focused
             </div>
           )}
           {resolved && (
-            <p className="mt-2 text-2xs text-status-done">
-              Resolved {item.resolvedAt ? ago(item.resolvedAt) : ""}
-              {settledNote(item) && ` · ${settledNote(item)}`}
-            </p>
+            <div className="mt-2 flex items-center gap-2">
+              <p className="text-2xs text-status-done">
+                Resolved {item.resolvedAt ? ago(item.resolvedAt) : ""}
+                {settledNote(item) && ` · ${settledNote(item)}`}
+              </p>
+              <RestoreButton item={item} />
+            </div>
           )}
         </div>
       )}

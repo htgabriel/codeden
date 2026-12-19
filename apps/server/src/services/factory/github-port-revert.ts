@@ -1,5 +1,6 @@
 import type { GitHubPrRef } from "@codeden/contracts";
 import type { GithubService } from "../github/github-service";
+import { hasVerificationValidator } from "../github/verification-report";
 
 /**
  * The GitHub calls behind the factory's automatic reverts (§10.1, Merge): opening the revert of
@@ -9,7 +10,7 @@ import type { GithubService } from "../github/github-service";
 
 /** The `## Test results` section of an automatic revert PR: its own CI run is the evidence. */
 export function revertTestResults(branch: string, prNumber: number): string {
-  return `## Test results\n\nCI on this pull request is the evidence: the revert restores \`${branch}\` to its state before #${prNumber}, which CI passed then. The factory merges it only once that CI run is green.`;
+  return `## Test results\n\nCI on this pull request is the evidence: the revert restores \`${branch}\` to its state before #${prNumber}. The factory merges it only once that CI run is green.`;
 }
 
 /**
@@ -27,9 +28,13 @@ export async function revertMerge(
     const head = (await o.rest.git.getRef({ owner, repo: name, ref: `heads/${defaultBranch}` }))
       .data.object.sha;
     if (head !== merge.sha) return null;
+    // A project with a verification contract needs locally run tests and a verified report.
+    // The API has neither: let the revert agent do that work before publishing anything.
+    if (await hasVerificationValidator(o, { owner, repo: name }, head)) return null;
     const commit = (await o.rest.git.getCommit({ owner, repo: name, commit_sha: merge.sha })).data;
     const parent = commit.parents[0]?.sha;
     if (!parent || commit.parents.length !== 1) return null;
+    if (await hasVerificationValidator(o, { owner, repo: name }, parent)) return null;
     const parentTree = (await o.rest.git.getCommit({ owner, repo: name, commit_sha: parent })).data
       .tree.sha;
     const revert = await o.rest.git.createCommit({

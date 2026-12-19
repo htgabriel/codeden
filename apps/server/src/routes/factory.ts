@@ -3,15 +3,21 @@ import {
   FactoryDismissRequest,
   FactoryFileFollowUpRequest,
   type FactoryItemResponse,
+  type FactoryItemStepTimes,
   type FactoryLessonResponse,
+  FactoryPreview,
   FactoryRetryOptions,
   type FactoryScorecard,
   FactoryScorecardQuery,
+  FactoryScreenshots,
   FactorySetTypeRequest,
   FactorySpecDecisionRequest,
   FactorySpotCheckRequest,
   type FactorySpotCheckResponse,
+  type FactoryStepTimes,
+  FactoryStepTimesQuery,
   KillSwitchRequest,
+  PreviewAction,
   PutVisionRequest,
   SetAutonomyModeRequest,
 } from "@codeden/contracts";
@@ -24,12 +30,17 @@ import { jsonBody, queryOf } from "./validate";
  * Mounted under `/projects`. `factory/scout` is "Run scout now": 409 `scout_unavailable` with
  * the reason when no round can start. `kill-switch` takes `mode` (`now`, the default, or
  * `drain`: finish the work in flight, then stop); `factory/resume` also cancels a drain.
+ * `factory/reset-budget` is the user's **Reset budget**: today's spend so far stops counting
+ * toward today's daily budget (Usage and the digest still report the whole day); a loop paused
+ * for the daily budget runs again. No agent tool calls it.
  * `DELETE factory/lessons/:lessonId` forgets a lesson (404 `lesson_not_found`).
  * `follow-ups/file` is "File issue" for one review follow-up of a merged item (and "File now" on
  * the scout's held list); `follow-ups/dismiss` drops a held one (409 `follow_up_filed` once filed).
  * `items/:itemId/spec` approves a feature's spec or asks for changes (409 `spec_not_pending`
  * unless it waits for approval).
  * `factory/scorecard?days=7|30|90` (30 by default) is the scorecard by builder and reviewer.
+ * `factory/step-times?range=7d|30d|all` (30 days by default) is the time per step of each
+ * pipeline; `items/:itemId/step-times` is one item's, all time.
  * `items/:itemId/spot-check` records a person's spot-check of a merge (409
  * `spot_check_not_pending` unless one waits); `spot-check/file-issue` files the follow-up issue of
  * a problem recorded without one (409 `spot_check_not_problem` or `spot_check_issue_filed`).
@@ -37,7 +48,19 @@ import { jsonBody, queryOf } from "./validate";
 export function projectFactoryRoutes(s: AppServices) {
   const f = s.factory;
   return new Hono()
-    .get("/:id/factory", async (c) => c.json(await f.status(c.req.param("id"))))
+    .get("/:id/factory/preview", (c) =>
+      c.json(FactoryPreview.parse(s.previews.status(c.req.param("id")))),
+    )
+    .post("/:id/factory/preview", jsonBody(PreviewAction), async (c) =>
+      c.json(FactoryPreview.parse(await s.previews.act(c.req.param("id"), c.req.valid("json")))),
+    )
+    .get("/:id/factory", async (c) => {
+      const id = c.req.param("id");
+      return c.json({
+        ...(await f.status(id)),
+        requestedReviews: s.automations.requestedReviewStatus(id),
+      });
+    })
     .put("/:id/autonomy", jsonBody(SetAutonomyModeRequest), async (c) =>
       c.json(await f.setMode(c.req.param("id"), c.req.valid("json"))),
     )
@@ -50,6 +73,10 @@ export function projectFactoryRoutes(s: AppServices) {
       return c.json(await f.setKillSwitch(c.req.param("id"), on, { mode, drainLimitMin }));
     })
     .post("/:id/factory/resume", async (c) => c.json(await f.resume(c.req.param("id"))))
+    .post("/:id/factory/reset-budget", async (c) => {
+      await f.resetBudget(c.req.param("id"));
+      return c.json(await f.status(c.req.param("id")));
+    })
     .post("/:id/factory/tick", async (c) => {
       await f.checkNow(c.req.param("id"));
       return c.json(await f.status(c.req.param("id")));
@@ -59,8 +86,17 @@ export function projectFactoryRoutes(s: AppServices) {
       return c.json(await f.status(c.req.param("id")));
     })
     .post("/:id/factory/digest", async (c) => c.json(await f.digestNow(c.req.param("id"))))
+    .get("/:id/factory/screenshots", (c) =>
+      c.json(FactoryScreenshots.parse(s.artifacts.factoryScreenshots(c.req.param("id")))),
+    )
     .get("/:id/factory/scorecard", queryOf(FactoryScorecardQuery), async (c) =>
       c.json<FactoryScorecard>(await f.scorecard(c.req.param("id"), c.req.valid("query").days)),
+    )
+    .get("/:id/factory/step-times", queryOf(FactoryStepTimesQuery), (c) =>
+      c.json<FactoryStepTimes>(f.stepTimes(c.req.param("id"), c.req.valid("query").range)),
+    )
+    .get("/:id/factory/items/:itemId/step-times", (c) =>
+      c.json<FactoryItemStepTimes>(f.itemStepTimes(c.req.param("id"), c.req.param("itemId"))),
     )
     .get("/:id/factory/items/:itemId", async (c) => {
       const id = c.req.param("id");

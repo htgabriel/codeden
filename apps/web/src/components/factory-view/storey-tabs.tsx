@@ -1,9 +1,10 @@
 import type { KeyboardEvent } from "react";
+import { useTranslation } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { StoreyFocus, StoreyTab } from "./scene/storeys";
 
 /**
- * Floor mode's storey tabs (#476), beside the mode toggle in a dark factory: Workshop, Lookout
+ * Floor mode's storey tabs (#476), in the controls menu in a dark factory: Workshop, Lookout
  * and Both, each with its agent count and an amber dot when someone there waits on a person.
  * One radio group: arrow keys move between them, and only the chosen one is a Tab stop.
  */
@@ -16,6 +17,7 @@ export function StoreyTabs({
   focus: StoreyFocus;
   onFocus: (focus: StoreyFocus) => void;
 }) {
+  const { t: tr } = useTranslation();
   if (tabs.length === 0) return null;
   const pick = (id: StoreyFocus, group: HTMLElement | null) => {
     onFocus(id);
@@ -37,7 +39,7 @@ export function StoreyTabs({
   return (
     <div
       role="radiogroup"
-      aria-label="Storey"
+      aria-label={tr("factoryView.storeys.label")}
       className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5"
       onKeyDown={onKeyDown}
       data-testid="factory-view-storeys"
@@ -51,7 +53,10 @@ export function StoreyTabs({
             type="button"
             role="radio"
             aria-checked={on}
-            aria-label={`${t.label}: ${t.count} ${t.count === 1 ? "agent" : "agents"}${t.waiting ? ", someone waits on you" : ""}`}
+            aria-label={tr(
+              t.waiting ? "factoryView.storeys.tabWaiting" : "factoryView.storeys.tab",
+              { label: t.label, count: t.count },
+            )}
             tabIndex={on ? 0 : -1}
             onClick={() => onFocus(t.id)}
             data-storey={t.id}

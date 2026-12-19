@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AutonomyLevel, Id, ProviderId, ReasoningEffort, Timestamp } from "../common";
+import { AutonomyLevel, Id, ModelSpeed, ProviderId, ReasoningEffort, Timestamp } from "../common";
 import { ProjectExecution } from "../execution";
 import { AutonomyMode, DEFAULT_VISION_PATH, FactoryLimits } from "../factory";
 
@@ -46,11 +46,17 @@ const projectBase = {
   defaultModel: z.string().nullable().default(null),
   /** The reasoning effort that goes with `defaultModel`; null: the model's default. */
   defaultEffort: ReasoningEffort.nullable().default(null),
+  /** Optional speed on the selected provider and model. */
+  defaultSpeed: ModelSpeed.nullable().optional(),
   /** Overrides the global default per-session autonomy level (§11.2). */
   autonomy: AutonomyLevel.nullable(),
   /** Project autonomy mode (§10.1). */
   autonomyMode: AutonomyMode.default("assisted"),
-  /** Vision file, relative to the repo root; required for the software and dark factory. */
+  /**
+   * Vision file, relative to the repo root; a vision is required for the software and dark
+   * factory. When this file is missing, a `VISION.md` at the project root is used instead
+   * (`ROOT_VISION_FILE`).
+   */
   visionPath: z.string().min(1).default(DEFAULT_VISION_PATH),
   factoryLimits: FactoryLimits.prefault({}),
   /** Stops this project's factory loop and all its sessions. */
