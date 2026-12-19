@@ -210,6 +210,8 @@ export const GithubPrDetails = GithubPr.extend({
     )
     .nullable()
     .optional(),
+  /** Exact-head CI or approval blocker used by the merge endpoint; absent outside formal review. */
+  formalMergeBlocker: z.string().nullable().optional(),
   /** Every changed file GitHub lists (up to 3000), without patches (see `/api/prs/:id/diff`). */
   files: z.array(GithubPrFile),
 });

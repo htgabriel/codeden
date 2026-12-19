@@ -403,6 +403,7 @@ export function createServices(opts: ServicesOptions): AppServices {
       runnerOneShot(opts.runner),
       process.env.CODEDEN_REQUESTED_REVIEW_PR,
       process.env.CODEDEN_REQUESTED_REVIEW_REPOS,
+      process.env.CODEDEN_REQUESTED_REVIEW_LARGE_DIFF_REPOS,
     ),
     home: opts.paths.home,
     ...opts.automations,

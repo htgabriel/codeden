@@ -20,6 +20,7 @@ import {
   PrStateBadge,
   ReviewDecisionBadge,
 } from "./github-bits";
+import { prMergeBlocker } from "./merge-readiness";
 import { PrFiles, PrFilesToggle, useOpenFiles } from "./pr-files";
 
 function Section({
@@ -44,7 +45,7 @@ function Section({
   );
 }
 
-/** Merge (squash) when the PR is open, not conflicting and checks did not fail. */
+/** Same fail-closed live readiness as the Inbox merge button. */
 function MergeButton({ pr }: { pr: GithubPrDetails }) {
   const { t } = useTranslation();
   const client = useClient();
@@ -60,23 +61,18 @@ function MergeButton({ pr }: { pr: GithubPrDetails }) {
     onError: (e) => toast.error(t("shell.pr.mergeFailed"), { description: e.message }),
   });
   if (pr.state !== "open") return null;
-  const blocked =
-    pr.mergeable === "conflicting" ||
-    pr.checks.state === "failure" ||
-    pr.checks.state === "pending";
+  const blocker = prMergeBlocker(pr);
   const why =
-    pr.mergeable === "conflicting"
-      ? t("shell.pr.hasConflicts")
-      : pr.checks.state === "failure"
-        ? t("shell.pr.checksFailed")
-        : pr.checks.state === "pending"
-          ? t("shell.pr.checksRunning")
-          : t("shell.pr.squash");
+    blocker === "repoRules" && pr.formalMergeBlocker
+      ? pr.formalMergeBlocker
+      : blocker
+        ? t(`inbox.actions.${blocker}`)
+        : t("shell.pr.squash");
   return (
     <Button
       size="sm"
       onClick={() => merge.mutate()}
-      disabled={blocked || merge.isPending}
+      disabled={blocker !== null || merge.isPending}
       title={why}
     >
       <GitMerge /> {merge.isPending ? t("shell.pr.merging") : t("shell.pr.squash")}
@@ -159,6 +155,9 @@ export function PrDetailsView({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <MergeButton pr={pr} />
+          {pr.formalMergeBlocker && (
+            <span className="text-2xs text-status-failed">{pr.formalMergeBlocker}</span>
+          )}
           {pr.mergeable === "conflicting" && (
             <span className="text-2xs text-status-failed">{t("shell.pr.conflicts")}</span>
           )}

@@ -1,5 +1,6 @@
 import type { ReviewVerdict } from "@codeden/contracts";
 import type { Octokit } from "@octokit/rest";
+import { resolveVerifiedReviewThreads } from "../github/verified-review-threads";
 
 type Repo = { owner: string; repo: string };
 
@@ -63,7 +64,8 @@ export async function submitFormalReview(
       !verdict.vision.aligned ||
       (!verdict.tests.adequate && !verdict.tests.notNeeded) ||
       verdict.criteria.some((criterion) => !criterion.met) ||
-      verdict.security.concerns.length > 0)
+      verdict.security.concerns.length > 0 ||
+      verdict.inlineComments?.some((finding) => finding.blocking === true))
   ) {
     throw new Error("Approval has unresolved blocking findings");
   }
@@ -103,32 +105,53 @@ export async function submitFormalReview(
   // Re-read after a network failure or restart before sending anything again.
   const last = await latestFormalReview(client, repo, number, sha, login, options?.draftFeedback);
   if (options && last) return;
-  if (last?.state === state) return;
+  const resolveVerified = async () => {
+    // Request-only reviews lack verified prior-thread context and must not resolve threads.
+    if (!options && event === "APPROVE" && verdict.verifiedThreads?.length)
+      await resolveVerifiedReviewThreads(client, repo, number, sha, login, verdict.verifiedThreads);
+  };
+  if (last?.state === state) return resolveVerified();
   if (last?.state === "DISMISSED" || (last && event === "APPROVE"))
     throw new Error("An existing review on this commit needs a human decision");
 
-  // An approval is not a request to resolve a conversation. Keep the same text and location
-  // in the summary; findings that require changes still belong to REQUEST_CHANGES on the diff.
-  const suggestions = (verdict.inlineComments ?? []).map(
-    ({ path, line, side, body }) => `- ${path}:${line} (${side})\n\n${body}`,
+  // GitHub keeps blocking findings on the changed lines; don't duplicate them in the summary.
+  const findings = verdict.inlineComments ?? [];
+  const point = ({ path, line, body }: (typeof findings)[number]) =>
+    `- \`${path.replaceAll("`", "'")}:${line}\` — ${body.trim().replace(/\s+/g, " ")}`;
+  const label =
+    verdict.verdict === "approve"
+      ? event === "COMMENT"
+        ? "Sem bloqueios"
+        : "Aprovado"
+      : "Pede ajustes";
+  const body = [
+    ...(event === "COMMENT" ? [draftMarker] : []),
+    `**${event === "COMMENT" ? "Rascunho · " : ""}${label}** · \`${sha.slice(0, 7)}\``,
+    verdict.summary.trim(),
+    ...(event === "COMMENT" ? ["Feedback de rascunho, sem aprovação de merge."] : []),
+  ];
+  const draftBlockers =
+    event === "COMMENT" && verdict.verdict !== "approve"
+      ? findings.filter((finding) => finding.blocking !== false)
+      : [];
+  if (draftBlockers.length) body.push(`**Bloqueios**\n${draftBlockers.map(point).join("\n")}`);
+  const suggestions = findings.filter(
+    (finding) => verdict.verdict === "approve" || finding.blocking === false,
   );
-  const body =
-    event !== "REQUEST_CHANGES" && suggestions.length
-      ? `${verdict.summary}\n\n### Review comments (file and line references)\n\n${suggestions.join("\n\n")}`
-      : verdict.summary;
+  if (suggestions.length)
+    body.push(`**Sugestões opcionais**\n${suggestions.map(point).join("\n")}`);
   const created = (
     await client.rest.pulls.createReview({
       ...params,
       commit_id: sha,
       event,
-      body:
-        event === "COMMENT"
-          ? `${draftMarker}
-Revisão de rascunho (não vale como aprovação para merge).
-
-${body}`
-          : body,
-      comments: event === "REQUEST_CHANGES" ? verdict.inlineComments : [],
+      body: body.join("\n\n"),
+      comments:
+        event !== "REQUEST_CHANGES"
+          ? []
+          : verdict.inlineComments
+              ?.filter((finding) => finding.blocking !== false)
+              .map(({ blocking: _blocking, ...comment }) => comment),
     })
   ).data;
   if (
@@ -137,4 +160,5 @@ ${body}`
     created.state !== state
   )
     throw new Error("GitHub did not confirm the expected review");
+  await resolveVerified();
 }

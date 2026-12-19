@@ -12,15 +12,88 @@ const login = "htgabriel-reviewer";
 
 afterEach(() => vi.unstubAllEnvs());
 
+const rolloutRepos = " htgabriel/FutJa, HTGABRIEL/OLHONOLANCE ";
+const largeDiffRepos = " HTGabriel/OlhoNoLance ";
+const large = { lines: 105, repos: largeDiffRepos };
+
 it.each([
-  ["approve", "FutJa", undefined, "42"],
-  ["request_changes", "FutJa", "htgabriel/FutJa,htgabriel/olhonolance", undefined],
-  ["approve", "olhonolance", " htgabriel/FutJa, HTGABRIEL/OLHONOLANCE ", undefined],
-] as const)(
-  "publishes a formal %s in %s on its exact SHA",
-  async (verdict, repoName, rollout, pilot) => {
+  ["approve", "FutJa", undefined, "42", {}],
+  ["request_changes", "FutJa", rolloutRepos, undefined, {}],
+  ["approve", "olhonolance", rolloutRepos, undefined, {}],
+  ["approve", "olhonolance", rolloutRepos, undefined, large],
+  ["approve", "FutJa", rolloutRepos, undefined, { ...large, error: /105.*greater than.*60000/ }],
+  [
+    "approve",
+    "olhonolance",
+    rolloutRepos,
+    undefined,
+    { lines: 105, repos: "*/olhonolance", error: /105.*greater than.*60000/ },
+  ],
+  [
+    "approve",
+    "olhonolance",
+    rolloutRepos,
+    undefined,
+    { ...large, lines: 121, error: /121.*greater than.*120000/ },
+  ],
+  [
+    "approve",
+    "olhonolance",
+    rolloutRepos,
+    undefined,
+    { ...large, incomplete: true, error: /did not return a complete diff/ },
+  ],
+  [
+    "approve",
+    "olhonolance",
+    rolloutRepos,
+    undefined,
+    { ...large, malformed: true, error: /did not return a complete diff/ },
+  ],
+  [
+    "approve",
+    "olhonolance",
+    rolloutRepos,
+    undefined,
+    { ...large, changedFiles: 31, error: /31.*greater than.*30/ },
+  ],
+] as [
+  string,
+  string,
+  string | undefined,
+  string | undefined,
+  {
+    lines?: number;
+    repos?: string;
+    incomplete?: boolean;
+    malformed?: boolean;
+    changedFiles?: number;
+    error?: RegExp;
+  },
+][])(
+  "enforces the requested-review policy for %s in %s (case %#)",
+  async (verdict, repoName, rollout, pilot, testCase) => {
     vi.stubEnv("CODEDEN_FORMAL_REVIEW_LOGIN", login);
     vi.stubEnv("CODEDEN_FORMAL_REVIEW_REPO", "htgabriel/FutJa,htgabriel/olhonolance");
+    const additions = testCase.lines ?? 1;
+    const lines = Array.from({ length: additions }, (_, index) =>
+      String(index).padStart(3, "0").padEnd(999, "z"),
+    );
+    const patch = testCase.lines
+      ? [`@@ -1 +1,${additions} @@`, "-old", ...lines.map((line) => `+${line}`)].join("\n")
+      : "@@ -1 +1 @@\n-old\n+new";
+    const files = [
+      {
+        filename: "demo.ts",
+        additions,
+        deletions: 1,
+        patch: testCase.incomplete
+          ? patch.split("\n").slice(0, -1).join("\n")
+          : testCase.malformed
+            ? patch.replace(/^@@ /, "invalid hunk ")
+            : patch,
+      },
+    ];
     const sent: { body: object; credential: string | null }[] = [];
     const prior: object[] = [];
     const reviewState = verdict === "approve" ? "APPROVED" : "CHANGES_REQUESTED";
@@ -29,17 +102,7 @@ it.each([
       const url = new URL(String(input));
       const path = url.pathname;
       if (path === "/user") return Response.json({ login });
-      if (path === compare)
-        return Response.json({
-          files: [
-            {
-              filename: "demo.ts",
-              additions: 1,
-              deletions: 1,
-              patch: "@@ -1 +1 @@\n-old\n+new",
-            },
-          ],
-        });
+      if (path === compare) return Response.json({ files });
       if (path === `/repos/htgabriel/${repoName}/pulls/42`)
         return Response.json({
           state: "open",
@@ -47,7 +110,7 @@ it.each([
           user: { login: "manual-author" },
           head: { sha: head, repo: { id: 1 } },
           base: { sha: base, repo: { id: 1 } },
-          changed_files: 1,
+          changed_files: testCase.changedFiles ?? 1,
           requested_reviewers: [{ login }],
         });
       if (path === `/repos/htgabriel/${repoName}/pulls/42/reviews`) {
@@ -83,7 +146,7 @@ it.each([
       items: () => [],
       loop: () => ({ tuning: { reviewerProvider: "claude", reviewerModel: "opus" } }),
     } as unknown as FactoryStore;
-    const oneShot = vi.fn(async () =>
+    const oneShot = vi.fn(async (_provider: string, _request: { prompt: string }) =>
       JSON.stringify({
         verdict,
         summary: "Concrete finding.",
@@ -93,8 +156,17 @@ it.each([
       }),
     );
     const provider = { oneShot, available: () => ["claude"] };
-    expect(githubRequestedReview(github, factory, provider, undefined)).toBeUndefined();
-    const service = githubRequestedReview(github, factory, provider, pilot, rollout);
+    expect(
+      githubRequestedReview(github, factory, provider, undefined, undefined, testCase.repos),
+    ).toBeUndefined();
+    const service = githubRequestedReview(
+      github,
+      factory,
+      provider,
+      pilot,
+      rollout,
+      testCase.repos,
+    );
     const payload = {
       pr: {
         number: 42,
@@ -129,16 +201,30 @@ it.each([
     if (pilot) expect(await service.request({ ...pr, number: 43 }, [login])).toBe("ignored");
     expect(await service.request({ ...pr, projectId: "foreign" }, [login])).toBe("ignored");
     expect(await service.request(pr, ["unrelated-reviewer"])).toBe("ignored");
+    if (testCase.error) {
+      await expect(service.request(pr, request.reviewers)).rejects.toThrow(testCase.error);
+      expect(oneShot).not.toHaveBeenCalled();
+      expect(sent).toEqual([]);
+      return;
+    }
     expect(await service.request(pr, request.reviewers)).toBe("published");
     expect(await service.request(pr, request.reviewers)).toBe("ignored");
     expect(oneShot).toHaveBeenCalledOnce();
+    const supplied = oneShot.mock.calls[0]?.[1].prompt ?? "";
+    expect(supplied).toEqual(
+      JSON.stringify(files.map(({ filename, ...file }) => ({ path: filename, ...file }))),
+    );
     expect(JSON.stringify(oneShot.mock.calls)).not.toMatch(/read-only-token|review-only-token/);
     expect(sent).toEqual([
       {
         body: {
           commit_id: head,
           event: verdict === "approve" ? "APPROVE" : "REQUEST_CHANGES",
-          body: "Concrete finding.",
+          body: expect.stringMatching(
+            verdict === "approve"
+              ? /Aprovado.*aaaaaaa[\s\S]*Concrete finding\./
+              : /Pede ajustes.*aaaaaaa[\s\S]*Concrete finding\./,
+          ),
           ...(verdict === "approve" ? { comments: [] } : {}),
         },
         credential: "token review-only-token",

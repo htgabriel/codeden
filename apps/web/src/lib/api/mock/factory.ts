@@ -175,6 +175,7 @@ function work(w: FixtureWorkItem, limits?: Pick<FactoryLimits, "itemBudget">): F
     recovering: w.stage === "failed" && w.failureKind === "infrastructure",
     // No fixture was stopped on purpose (`stop_session` with a reason).
     stoppedOnPurpose: false,
+    readyForManualMerge: w.stage === "verifying" && w.step === "merge",
     checks: w.checks ?? null,
     stepSince: since,
     mergedAt: w.stage === "merged" || w.stage === "watching" ? since : null,

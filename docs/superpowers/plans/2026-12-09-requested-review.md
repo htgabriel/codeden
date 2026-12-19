@@ -11,4 +11,10 @@ The pilot takes an explicit FutJá PR number via CODEDEN_REQUESTED_REVIEW_PR and
 
 Rollout: CODEDEN_REQUESTED_REVIEW_REPOS is an explicit comma-separated repository allowlist. It intersects the existing formal-review permission list. Existing assignments are not replayed, and opening or updating a PR alone does not count as a new request. Review does not merge or deploy.
 
+For an already enabled repository, CODEDEN_REQUESTED_REVIEW_LARGE_DIFF_REPOS accepts
+comma-separated, exact owner/repository names. Those repositories may submit up
+to 120,000 serialized diff characters; all others remain at 60,000. The 30-file
+limit and complete-patch checks still apply. A diff above either limit is logged
+and needs human review; no patch is omitted and no partial verdict is published.
+
 Factory visibility: display running and recent outcomes as read-only activity, outside the merge pipeline. A manually requested draft is reviewed on the exact commit and receives comment-only feedback, never approval. Once ready, a new request can receive a formal review. An existing factory item retains ownership to avoid a second reviewer.

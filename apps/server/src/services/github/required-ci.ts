@@ -99,12 +99,56 @@ export function branchRequiredChecks(
       if (!description || !names.includes(description.context))
         throw new Error("Incomplete classic GitHub required status check");
       const app = description.app;
-      if (app !== null && (!app || !app.databaseId || !Number.isInteger(app.databaseId)))
+      if (app !== null && (!app?.databaseId || !Number.isInteger(app.databaseId)))
         throw new Error("Could not verify the source of a classic GitHub required check");
       required.push({ name: description.context, appId: app?.databaseId ?? null });
     }
   }
   return required;
+}
+
+/** Additional project check, configured by the operator, never by a PR. */
+function localRequiredCheck(repo: Repo, branch: string): RequiredCheck | null {
+  const raw = process.env.CODEDEN_LOCAL_REQUIRED_CI?.trim();
+  if (!raw) return null;
+  const policy = JSON.parse(raw) as {
+    repository?: unknown;
+    branch?: unknown;
+    name?: unknown;
+    appId?: unknown;
+  } | null;
+  if (
+    !policy ||
+    typeof policy.repository !== "string" ||
+    !/^[^/\s]+\/[^/\s]+$/.test(policy.repository) ||
+    typeof policy.branch !== "string" ||
+    !policy.branch.trim() ||
+    typeof policy.name !== "string" ||
+    !policy.name.trim() ||
+    typeof policy.appId !== "number" ||
+    !Number.isSafeInteger(policy.appId) ||
+    policy.appId < 1
+  ) {
+    throw new Error("Invalid CODEDEN_LOCAL_REQUIRED_CI policy");
+  }
+  if (
+    policy.repository.toLowerCase() !== `${repo.owner}/${repo.repo}`.toLowerCase() ||
+    policy.branch !== branch
+  ) {
+    return null;
+  }
+  return { name: policy.name, appId: policy.appId };
+}
+
+function rulesUnavailableOnPlan(error: unknown): boolean {
+  if (!(error instanceof Error) || !("status" in error) || error.status !== 403) {
+    return false;
+  }
+  const response = (error as { response?: { data?: { message?: unknown } } }).response;
+  return (
+    (response?.data?.message ?? error.message) ===
+    "Upgrade to GitHub Pro or make this repository public to enable this feature."
+  );
 }
 
 /** Never infer absent required contexts from the list of runs alone. */
@@ -153,13 +197,22 @@ export async function readRequiredCiBlocker(
     )
   )
     return "Could not verify the source of classic GitHub required checks";
+  const configured = localRequiredCheck(repo, pr.baseRefName);
   return client.run(async (gh) => {
-    const rules = await gh.paginate("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
-      ...repo,
-      branch: pr.baseRefName,
-      per_page: 100,
-    });
+    const rules = await gh
+      .paginate("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
+        ...repo,
+        branch: pr.baseRefName,
+        per_page: 100,
+      })
+      .catch((error: unknown) => {
+        // This specific GitHub response declares the ruleset feature unavailable, not
+        // a generic auth error. Do not fall back unless there is a pinned local check.
+        if (!configured || !rulesUnavailableOnPlan(error)) throw error;
+        return [];
+      });
     const required = branchRequiredChecks(rules, classic);
+    if (configured) required.push(configured);
     if (!required.length) return null;
     const [runs, statuses] = await Promise.all([
       gh.paginate(gh.rest.checks.listForRef, {
