@@ -106,7 +106,8 @@ export function useFactoryStatus(projectId: string, enabled = true) {
     queryKey: factoryKeys.status(projectId),
     queryFn: () => client.factory.status(projectId),
     enabled,
-    refetchInterval: (query) => statusRefreshMs(query.state.data),
+    refetchInterval: (query) =>
+      query.state.data?.requestedReviews !== undefined ? 15_000 : statusRefreshMs(query.state.data),
   });
 }
 

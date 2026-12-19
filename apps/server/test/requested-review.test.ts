@@ -52,7 +52,7 @@ describe("PR review requested", () => {
     );
     expect(await reviewer.request(pr, ["HTGabriel-Reviewer"])).toBe("published");
     expect(assess).toHaveBeenCalledOnce();
-    expect(publish).toHaveBeenCalledWith(pr, base, expect.objectContaining(verdict));
+    expect(publish).toHaveBeenCalledWith(pr, base, expect.objectContaining(verdict), false);
   });
 
   it("keeps a single review through overlapping and replayed requests", async () => {
@@ -68,16 +68,34 @@ describe("PR review requested", () => {
     expect(publish).toHaveBeenCalledOnce();
   });
 
-  it("never takes a factory-owned or draft PR", async () => {
+  it("does not duplicate factory work and reviews an explicitly requested draft", async () => {
     const { reviewer, current, owned, assess } = setup();
     owned.mockReturnValueOnce(true);
     expect(await reviewer.request(pr, ["htgabriel-reviewer"])).toBe("ignored");
     current.draft = true;
-    expect(await reviewer.request(pr, ["htgabriel-reviewer"])).toBe("ignored");
-    expect(assess).not.toHaveBeenCalled();
+    expect(await reviewer.request(pr, ["htgabriel-reviewer"])).toBe("published");
+    expect(reviewer.status(pr.projectId)).toEqual([
+      expect.objectContaining({ number: 42, head, state: "published" }),
+    ]);
+    expect(assess).toHaveBeenCalledOnce();
   });
 
-  it.each(["requested reviewer removed", "head moved", "base moved"])(
+  it("reports running before a verdict and clears it on failure", async () => {
+    const { reviewer, assess } = setup();
+    assess.mockImplementation(async () => {
+      expect(reviewer.status(pr.projectId)).toEqual([
+        expect.objectContaining({ number: 42, head, state: "running" }),
+      ]);
+      expect(reviewer.status("another-project")).toEqual([]);
+      throw new Error("provider unavailable");
+    });
+    await expect(reviewer.request(pr, ["htgabriel-reviewer"])).rejects.toThrow(
+      "provider unavailable",
+    );
+    expect(reviewer.status(pr.projectId)[0]?.state).toBe("failed");
+  });
+
+  it.each(["requested reviewer removed", "head moved", "base moved", "draft changed"])(
     "does not publish when %s mid-review",
     async (reason) => {
       const { reviewer, current, assess, publish } = setup();
@@ -85,6 +103,7 @@ describe("PR review requested", () => {
         if (reason === "requested reviewer removed") current.reviewers = [];
         if (reason === "head moved") current.head = "c".repeat(40);
         if (reason === "base moved") current.base = "d".repeat(40);
+        if (reason === "draft changed") current.draft = true;
         return JSON.stringify(verdict);
       });
       expect(await reviewer.request(pr, ["htgabriel-reviewer"])).toBe("ignored");

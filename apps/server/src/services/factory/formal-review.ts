@@ -11,6 +11,7 @@ export function formalReviewRepository(repo: Repo): boolean {
     .some((entry) => entry.trim().toLowerCase() === target);
 }
 
+const draftMarker = "<!-- codeden-requested-draft-review -->";
 const formalStates = ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"];
 
 async function latestFormalReview(
@@ -19,6 +20,7 @@ async function latestFormalReview(
   number: number,
   sha: string,
   login: string,
+  draftFeedback = false,
 ) {
   const reviews = await client.paginate(client.rest.pulls.listReviews, {
     ...repo,
@@ -30,7 +32,8 @@ async function latestFormalReview(
       (r) =>
         r.user?.login.toLowerCase() === login &&
         r.commit_id === sha &&
-        formalStates.includes(r.state),
+        (formalStates.includes(r.state) ||
+          (draftFeedback && r.state === "COMMENTED" && r.body?.startsWith(draftMarker))),
     )
     .at(-1);
 }
@@ -41,8 +44,9 @@ export async function hasFormalReview(
   number: number,
   sha: string,
   login: string,
+  draftFeedback = false,
 ): Promise<boolean> {
-  return Boolean(await latestFormalReview(client, repo, number, sha, login));
+  return Boolean(await latestFormalReview(client, repo, number, sha, login, draftFeedback));
 }
 
 /** The caller has already pinned the verdict to this exact commit. */
@@ -52,7 +56,7 @@ export async function submitFormalReview(
   number: number,
   sha: string,
   verdict: ReviewVerdict,
-  options?: { requestedAtBase: string },
+  options?: { requestedAtBase: string; draftFeedback?: boolean },
 ): Promise<void> {
   if (
     verdict.verdict === "approve" &&
@@ -74,7 +78,11 @@ export async function submitFormalReview(
 
   const params = { ...repo, pull_number: number };
   const pr = (await client.rest.pulls.get(params)).data;
-  if (pr.state !== "open" || pr.draft || pr.head.sha !== sha)
+  if (
+    pr.state !== "open" ||
+    Boolean(pr.draft) !== Boolean(options?.draftFeedback) ||
+    pr.head.sha !== sha
+  )
     throw new Error("GitHub pull request moved or is not open for review");
   if (pr.user?.login.toLowerCase() === login)
     throw new Error("The reviewer must be different from the pull request author");
@@ -87,10 +95,15 @@ export async function submitFormalReview(
     throw new Error("The PR base or reviewer assignment changed");
   }
 
-  const event = verdict.verdict === "approve" ? "APPROVE" : "REQUEST_CHANGES";
-  const state = event === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED";
+  const event = options?.draftFeedback
+    ? "COMMENT"
+    : verdict.verdict === "approve"
+      ? "APPROVE"
+      : "REQUEST_CHANGES";
+  const state =
+    event === "COMMENT" ? "COMMENTED" : event === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED";
   // Re-read after a network failure or restart before sending anything again.
-  const last = await latestFormalReview(client, repo, number, sha, login);
+  const last = await latestFormalReview(client, repo, number, sha, login, options?.draftFeedback);
   if (options && last) return;
   const resolveVerified = async () => {
     // Request-only reviews lack verified prior-thread context and must not resolve threads.
@@ -105,7 +118,7 @@ export async function submitFormalReview(
   // in the summary; findings that require changes still belong to REQUEST_CHANGES on the diff.
   const findings = verdict.inlineComments ?? [];
   const suggestions = findings
-    .filter((finding) => event === "APPROVE" || finding.blocking === false)
+    .filter((finding) => event !== "REQUEST_CHANGES" || finding.blocking === false)
     .map(({ path, line, side, body }) => `- ${path}:${line} (${side})\n\n${body}`);
   const body = suggestions.length
     ? `${verdict.summary}\n\n### Review comments (file and line references)\n\n${suggestions.join("\n\n")}`
@@ -115,9 +128,15 @@ export async function submitFormalReview(
       ...params,
       commit_id: sha,
       event,
-      body,
+      body:
+        event === "COMMENT"
+          ? `${draftMarker}
+Revisão de rascunho (não vale como aprovação para merge).
+
+${body}`
+          : body,
       comments:
-        event === "APPROVE"
+        event !== "REQUEST_CHANGES"
           ? []
           : verdict.inlineComments
               ?.filter((finding) => finding.blocking !== false)

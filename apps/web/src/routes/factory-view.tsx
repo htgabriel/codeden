@@ -224,6 +224,28 @@ export function FactoryViewPage({ projectId }: { projectId: string }) {
             <strong>{t("extra.factoryPanel.attention")}</strong> · {f.stallReason}
           </p>
         )}
+        {Boolean(f.requestedReviews?.length) && (
+          <section
+            aria-label={t("factoryView.requestedReviews.title")}
+            className="border-b px-4 py-2 text-sm"
+          >
+            <span className="font-medium">{t("factoryView.requestedReviews.title")}</span>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1">
+              {f.requestedReviews?.map((review) => (
+                <li key={`${review.number}:${review.head}`}>
+                  {review.url?.startsWith("https://github.com/") ? (
+                    <a className="underline" href={review.url} target="_blank" rel="noreferrer">
+                      #{review.number}
+                    </a>
+                  ) : (
+                    <span>#{review.number}</span>
+                  )}{" "}
+                  <span>{t(`factoryView.requestedReviews.${review.state}`)}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="flex min-h-0 flex-1">
           {scene ? (
             // Floor fills the space; its dial and status board stand in for the figures, and

@@ -211,3 +211,31 @@ it("resolves only explicitly verified prior threads owned by the designated revi
   ]);
   expect(gh.createReview).toHaveBeenCalledWith(expect.objectContaining({ commit_id: HEAD }));
 });
+
+it("publishes an explicitly requested draft as feedback, never as approval", async () => {
+  const gh = fake();
+  gh.get.mockResolvedValue({
+    data: {
+      state: "open",
+      draft: true,
+      head: { sha: HEAD },
+      base: { sha: HEAD },
+      user: { login: "builder" },
+      requested_reviewers: [{ login: "designated-reviewer" }],
+    },
+  });
+  gh.createReview.mockResolvedValue({
+    data: { user: { login: "designated-reviewer" }, state: "COMMENTED", commit_id: HEAD },
+  });
+  await submitFormalReview(gh.client, repo, 7, HEAD, approved, {
+    requestedAtBase: HEAD,
+    draftFeedback: true,
+  });
+  expect(gh.createReview).toHaveBeenCalledWith(
+    expect.objectContaining({
+      event: "COMMENT",
+      commit_id: HEAD,
+      body: expect.stringContaining("codeden-requested-draft-review"),
+    }),
+  );
+});

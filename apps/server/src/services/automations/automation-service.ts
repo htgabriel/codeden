@@ -200,6 +200,10 @@ export class AutomationService implements AutomationPort {
    * Whether scheduled and event automations fire on their own in this project. In Manual
    * mode (§10.1) they don't: only runs someone starts (the user or a PM) happen.
    */
+  requestedReviewStatus(projectId: string) {
+    return this.deps.requestedReview?.status(projectId);
+  }
+
   firesOnItsOwn(project: Project): boolean {
     return project.autonomyMode !== "manual";
   }
@@ -450,7 +454,10 @@ export class AutomationService implements AutomationPort {
       if (event.reviewRequest && this.deps.requestedReview && this.firesOnItsOwn(project)) {
         const { pr, reviewers } = event.reviewRequest;
         void this.deps.requestedReview
-          .request({ projectId: project.id, number: pr.number, head: pr.headSha }, reviewers)
+          .request(
+            { projectId: project.id, number: pr.number, head: pr.headSha, url: pr.url },
+            reviewers,
+          )
           .then((state) => {
             if (state === "no_verdict")
               this.deps.log?.(`requested review #${pr.number}: no verdict`);
