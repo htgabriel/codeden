@@ -99,7 +99,11 @@ export async function recordEpic(ctx: FactoryContext, project: Project, input: E
     next = { ...epic, report };
     note = `Epic: PM report awaiting product acceptance ${report.url}`;
   }
-  ctx.store.updateItem(item.id, (i) => ({ ...i, epic: next, note }));
+  ctx.store.updateItem(item.id, (i) => ({ ...i, epic: next, note }), {
+    actor: "pm",
+    origin: "factory_epic",
+    sha: next.report?.sha,
+  });
   return next;
 }
 
@@ -197,6 +201,9 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
       requestedAt: now.toISOString(),
       report: !request && !waiting.length ? previous?.report : undefined,
     };
-    ctx.store.updateItem(item.id, (i) => ({ ...i, stage: "candidate", epic, note }));
+    ctx.store.updateItem(item.id, (i) => ({ ...i, stage: "candidate", epic, note }), {
+      actor: "factory",
+      origin: "epic reconciliation",
+    });
   }
 }

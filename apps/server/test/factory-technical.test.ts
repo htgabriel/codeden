@@ -68,7 +68,24 @@ it("requires a green main and recovered PR for a PM technical resume", async () 
   }));
   await expect(resume()).rejects.toThrow();
   env.factory.data.updateItem(id, (i) => ({ ...i, checks }));
+  const transitions: unknown[] = [];
+  const off = env.store.subscribe((events) => {
+    for (const event of events)
+      if (event.type === "factory.loop.updated") transitions.push(event.payload);
+  });
   await resume();
+  off();
+  expect(transitions).toContainEqual(
+    expect.objectContaining({
+      transition: expect.objectContaining({
+        actor: "pm",
+        before: "paused",
+        after: "idle",
+        pr: pr.ref.number,
+        sha: pr.headSha,
+      }),
+    }),
+  );
   expect(env.factory.data.loop(project)?.state).toBe("idle");
   expect(item(id).stage).toBe("failed");
   await expect(resume()).rejects.toThrow();

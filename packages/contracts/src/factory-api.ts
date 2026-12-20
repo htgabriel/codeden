@@ -1193,9 +1193,30 @@ export type FactoryAllowLargeChangeRequest = z.infer<typeof FactoryAllowLargeCha
 // ---------------------------------------------------------------- events
 
 /** Payloads of the factory's persisted events (projected into `factory_*` tables). */
+export const FactoryTransition = z.object({
+  actor: z.enum([
+    "user",
+    "pm",
+    "builder",
+    "reviewer",
+    "factory",
+    "external_assistant",
+    "external_automation",
+    "unknown",
+  ]),
+  origin: z.string(),
+  before: z.string().nullable(),
+  after: z.string(),
+  reason: z.string(),
+  next: z.string(),
+  issue: z.number().optional(),
+  pr: z.number().optional(),
+  sha: z.string().optional(),
+});
+export type FactoryTransition = z.infer<typeof FactoryTransition>;
 export const FACTORY_EVENT_PAYLOADS = {
-  "factory.loop.updated": z.object({ loop: FactoryLoop }),
-  "factory.item.updated": z.object({ item: FactoryItem }),
+  "factory.loop.updated": z.object({ loop: FactoryLoop, transition: FactoryTransition.optional() }),
+  "factory.item.updated": z.object({ item: FactoryItem, transition: FactoryTransition.optional() }),
   "factory.digest.created": z.object({ digest: FactoryDigest }),
   /** A lesson recorded, recorded again (`times`) or forgotten (`removedAt`); an upsert. */
   "factory.lesson.updated": z.object({ lesson: FactoryLesson }),

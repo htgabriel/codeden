@@ -526,13 +526,22 @@ export class FactoryService {
       )
         throw conflict("Require successful PR and default branch CI");
       const { loop } = check();
-      this.data.saveLoop({
-        ...loop,
-        state: "idle",
-        pausedReason: null,
-        technicalPauseItem: undefined,
-        consecutiveFailures: 0,
-      });
+      this.data.saveLoop(
+        {
+          ...loop,
+          state: "idle",
+          pausedReason: null,
+          technicalPauseItem: undefined,
+          consecutiveFailures: 0,
+        },
+        {
+          actor: "pm",
+          origin: "factory_resume_technical",
+          reason: "PR and main green",
+          pr: number,
+          sha: pr.headSha,
+        },
+      );
       const paused = this.deps.inbox.find(`inbox:factory-paused:${projectId}`);
       if (paused?.status === "open")
         this.deps.inbox.close(paused, "resolved", {
@@ -551,13 +560,16 @@ export class FactoryService {
       const loop = this.data.loopOrNew(projectId, this.ctx.now());
       // Work whose revert merged goes back to its builder, also when CI never said green.
       revertsOnResume(this.ctx, projectId);
-      return this.data.saveLoop({
-        ...loop,
-        state: "idle",
-        pausedReason: null,
-        consecutiveFailures: 0,
-        drain: null,
-      });
+      return this.data.saveLoop(
+        {
+          ...loop,
+          state: "idle",
+          pausedReason: null,
+          consecutiveFailures: 0,
+          drain: null,
+        },
+        { origin: "resume", reason: "explicit resume" },
+      );
     });
     const paused = this.deps.inbox.find(`inbox:factory-paused:${projectId}`);
     if (paused?.status === "open") this.deps.inbox.close(paused, "resolved", { note: "resumed" });

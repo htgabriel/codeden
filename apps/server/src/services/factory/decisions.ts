@@ -152,39 +152,44 @@ export function retry(
     return resumeReview(ctx, item, pr, {
       note: `Retried by ${who}: #${pr.number} goes back to a fresh review`,
       retry: true,
+      actor: by,
     });
   }
   const earlier = item.sessionsArchivedAt ? [] : sessionsToArchive(ctx, item).map((s) => s.id);
-  return ctx.store.updateItem(item.id, (i) => ({
-    ...i,
-    stage: i.type ? "backlog" : "candidate",
-    // From the first step: a fresh analysis, and a fresh approval of its spec when that is on.
-    investigation: null,
-    specApproval: null,
-    attempts: 0,
-    // A retry is a call to spend more: the per-item cap counts afresh (its cost still shows all).
-    itemBudgetSince: ctx.now().toISOString(),
-    review: null,
-    // Reviewed or not is decided again when the new attempt reaches review.
-    agentReview: null,
-    checks: [],
-    pr: null,
-    builderSessionId: null,
-    builderProvider: null,
-    reviewerSessionId: null,
-    reviewerProvider: null,
-    reviewerNote: null,
-    // Its PRs stay owned: the open one and any still to be closed are closed, with a link,
-    // once the new attempt's PR is open.
-    nudges: ownershipAfterRetry(ctx, i),
-    reason: null,
-    failureKind: null,
-    stop: null,
-    note: "Retried",
-    sessionsArchivedAt: null,
-    earlierSessionIds: [...new Set([...i.earlierSessionIds, ...earlier])],
-    finishedAt: null,
-  }));
+  return ctx.store.updateItem(
+    item.id,
+    (i) => ({
+      ...i,
+      stage: i.type ? "backlog" : "candidate",
+      // From the first step: a fresh analysis, and a fresh approval of its spec when that is on.
+      investigation: null,
+      specApproval: null,
+      attempts: 0,
+      // A retry is a call to spend more: the per-item cap counts afresh (its cost still shows all).
+      itemBudgetSince: ctx.now().toISOString(),
+      review: null,
+      // Reviewed or not is decided again when the new attempt reaches review.
+      agentReview: null,
+      checks: [],
+      pr: null,
+      builderSessionId: null,
+      builderProvider: null,
+      reviewerSessionId: null,
+      reviewerProvider: null,
+      reviewerNote: null,
+      // Its PRs stay owned: the open one and any still to be closed are closed, with a link,
+      // once the new attempt's PR is open.
+      nudges: ownershipAfterRetry(ctx, i),
+      reason: null,
+      failureKind: null,
+      stop: null,
+      note: "Retried",
+      sessionsArchivedAt: null,
+      earlierSessionIds: [...new Set([...i.earlierSessionIds, ...earlier])],
+      finishedAt: null,
+    }),
+    { actor: by, origin: "retry" },
+  );
 }
 
 /**
@@ -289,11 +294,15 @@ function settleVerdict(
   }
   if (item.stage === "failed") {
     const at = ctx.now().toISOString();
-    ctx.store.updateItem(item.id, (i) => ({
-      ...i,
-      review: verdict,
-      nudges: withVerdictHead(i.nudges, reviewedHead(i), at),
-    }));
+    ctx.store.updateItem(
+      item.id,
+      (i) => ({
+        ...i,
+        review: verdict,
+        nudges: withVerdictHead(i.nudges, reviewedHead(i), at),
+      }),
+      { actor: "reviewer", origin: "review", sha: reviewedHead(item) ?? undefined },
+    );
     return {
       recorded: true,
       message: `Verdict recorded on the failed item (${verdict.verdict}); it stays with the pull request for whoever picks it up.`,
@@ -310,16 +319,24 @@ function settleVerdict(
   // other verdict replaces the earlier one, and nothing is owed any more.
   const recheck = Boolean(item.review && recheckOf(item));
   const at = ctx.now().toISOString();
-  ctx.store.updateItem(item.id, (i) => {
-    const { rereview_sent: _s, reviewer: _r, ...rest } = withoutStrikes(i.nudges);
-    const keep = recheck && verdict.verdict === "approve" && i.review;
-    const nudges = keep ? approveRecheck(rest, at) : withoutRecheck(rest);
-    // The head it covers: the one the reviewer was asked about, never a newer one that came
-    // while it worked (`approval.ts`); a re-check's approval, the head it re-checked. Only that
-    // head merges on an approval, and a stopped item whose PR moves past it is reviewed again.
-    const covers = keep ? recheckSentFor(i) || verdictHead(i) : reviewedHead(i);
-    return { ...i, review: keep ? i.review : verdict, nudges: withVerdictHead(nudges, covers, at) };
-  });
+  ctx.store.updateItem(
+    item.id,
+    (i) => {
+      const { rereview_sent: _s, reviewer: _r, ...rest } = withoutStrikes(i.nudges);
+      const keep = recheck && verdict.verdict === "approve" && i.review;
+      const nudges = keep ? approveRecheck(rest, at) : withoutRecheck(rest);
+      // The head it covers: the one the reviewer was asked about, never a newer one that came
+      // while it worked (`approval.ts`); a re-check's approval, the head it re-checked. Only that
+      // head merges on an approval, and a stopped item whose PR moves past it is reviewed again.
+      const covers = keep ? recheckSentFor(i) || verdictHead(i) : reviewedHead(i);
+      return {
+        ...i,
+        review: keep ? i.review : verdict,
+        nudges: withVerdictHead(nudges, covers, at),
+      };
+    },
+    { actor: "reviewer", origin: "review", sha: reviewedHead(item) ?? undefined },
+  );
   return {
     recorded: true,
     message: recheck ? recheckRecorded(item, verdict) : `Verdict recorded: ${verdict.verdict}.`,

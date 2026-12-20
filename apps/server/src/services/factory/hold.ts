@@ -123,7 +123,10 @@ export async function holdIssue(
   };
   const loop = ctx.store.loopOrNew(projectId, ctx.now());
   const others = loop.holds.filter((h) => h.issueNumber !== issue.number);
-  ctx.store.saveLoop({ ...loop, holds: [...others, record] });
+  ctx.store.saveLoop(
+    { ...loop, holds: [...others, record] },
+    { actor: by, origin: "hold", reason: req.reason ?? "hold", issue: issue.number },
+  );
   if (req.reason) {
     await comment(
       ctx,
@@ -167,10 +170,13 @@ export async function releaseIssue(
     throw conflict("Only a person can release this hold", "human_hold");
   if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   if (recorded) {
-    ctx.store.saveLoop({
-      ...loop,
-      holds: loop.holds.filter((h) => h.issueNumber !== issue.number),
-    });
+    ctx.store.saveLoop(
+      {
+        ...loop,
+        holds: loop.holds.filter((h) => h.issueNumber !== issue.number),
+      },
+      { actor: by, origin: "release", reason: req.reason ?? "release", issue: issue.number },
+    );
   }
   const parked = item && WAITING_STAGES.includes(item.stage) ? item : null;
   const released = parked && req.reason ? noteRelease(ctx, parked, by, req.reason) : item;
