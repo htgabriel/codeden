@@ -251,6 +251,17 @@ export type ReviewVerdictSubmission = z.infer<typeof ReviewVerdictSubmission>;
 
 /** A work item of the factory loop. */
 export const FactoryItem = z.object({
+  /** A PM-owned index, never dispatched as a build. Optional on existing event logs. */
+  epic: z
+    .object({
+      children: z.array(z.int().positive()).max(50),
+      spec: z.string(),
+      request: z.string(),
+      attempts: z.int().nonnegative(),
+      requestedAt: z.string(),
+      report: z.object({ sha: z.string(), url: z.string() }).optional(),
+    })
+    .optional(),
   /** Earlier GitHub issues this work needs to land first. */
   dependsOn: z.array(z.int().positive()).max(12).optional(),
   id: Id,

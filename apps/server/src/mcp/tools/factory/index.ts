@@ -6,8 +6,9 @@ import {
   FactorySetTypeRequest,
 } from "@codeden/contracts";
 import { z } from "zod";
-import { type AnyServerTool, defineTool } from "../../define";
+import { type AnyServerTool, defineTool, ToolError } from "../../define";
 import { assertMayAdmit, assertMayRetry } from "../pm/issue-trust";
+import { githubProject } from "../shared/helpers";
 import { factoryReportReproduction, factorySubmitAnalysis, factorySubmitReview } from "./builder";
 import { factoryHoldIssue, factoryReleaseIssue } from "./hold";
 import { factoryFileIssue, factoryPlanRound, factoryReportFindings } from "./scout";
@@ -176,6 +177,46 @@ export const factoryRecordDecision = defineTool({
     asTool(() => services.factory.recordDecision(services.sessionRepo.get(sessionId), input)),
 });
 
+const factoryEpic = defineTool({
+  name: "factory_epic",
+  roles: ["pm"],
+  scope: "project",
+  description:
+    "Read a trusted epic by issue number. Register or replace its checklist with children (existing issue numbers, after creating any missing issues with dependencies). Once all land, record the integrated QA report's GitHub issue comment URL and tested main SHA. This never approves QA or closes the epic.",
+  isAvailable: inFactoryProject,
+  input: z.object({
+    number: z.int().positive(),
+    children: z.array(z.int().positive()).min(1).max(50).optional(),
+    report: z
+      .object({ sha: z.string().regex(/^[0-9a-f]{40}$/), url: z.string().url().max(500) })
+      .optional(),
+  }),
+  handler: async (input, { services, projectId }) =>
+    asTool(async () => {
+      const { report } = input;
+      if (report) {
+        const account = await services.factory.ctx.github.viewerLogin();
+        const issue = await services.orchestration.github.getIssue(
+          githubProject(services, projectId),
+          input.number,
+        );
+        if (
+          !account ||
+          !issue.recentComments.some(
+            (c) =>
+              c.url === report.url &&
+              c.author?.toLowerCase() === account.toLowerCase() &&
+              c.body.includes(report.sha),
+          )
+        )
+          throw new ToolError(
+            "Link a recent report posted by the factory account on the epic containing the exact tested main SHA.",
+          );
+      }
+      return services.factory.recordEpic(projectId, input);
+    }),
+});
+
 export const factoryTools: AnyServerTool[] = [
   factoryReportReproduction,
   factorySubmitAnalysis,
@@ -183,6 +224,7 @@ export const factoryTools: AnyServerTool[] = [
   factoryPlanRound,
   factoryReportFindings,
   factoryFileIssue,
+  factoryEpic,
   factoryStatus,
   factoryAdmitIssue,
   factorySetType,

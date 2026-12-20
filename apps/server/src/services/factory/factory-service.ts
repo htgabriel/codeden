@@ -63,6 +63,7 @@ import { assertCanEnter, haltProject } from "./controls";
 import * as decisions from "./decisions";
 import { writeDigest } from "./digest";
 import { advanceDrain, drainInboxId, drainStatus, startDrain } from "./drain";
+import { type EpicUpdate, recordEpic } from "./epics";
 import { fileFollowUp } from "./follow-ups";
 import { dismissFollowUp } from "./follow-ups-held";
 import type { FactoryGithub } from "./github-port";
@@ -586,6 +587,12 @@ export class FactoryService {
     const project = this.deps.projects.get(projectId);
     const loop = this.data.loopOrNew(projectId, this.ctx.now());
     return this.writeDigest(project, loop, localDay(this.ctx.now()));
+  }
+
+  recordEpic(projectId: string, input: EpicUpdate) {
+    return this.serialize(projectId, "epic", () =>
+      recordEpic(this.ctx, this.ctx.projects.get(projectId), input),
+    );
   }
 
   // ------------------------------------------------------------ decisions (UI, PM)
