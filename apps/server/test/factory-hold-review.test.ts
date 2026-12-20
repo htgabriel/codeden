@@ -67,6 +67,21 @@ it("persists review across restart and requires refreshed evidence to release on
       inspectHold(services, id, request, true),
     ) as Promise<{ evidence?: string; changed?: boolean; held?: boolean; issue?: typeof issue }>;
   };
+  for (const release of [true, false]) {
+    const preview = await inspectHold(services, id, { issueNumber }, release);
+    const args = preview?.confirmation.requiredArguments;
+    expect(args).not.toHaveProperty("reason");
+    expect(args).not.toHaveProperty("condition");
+    if (!args) throw new Error("missing inspection");
+    const result = await env.factory.decideHold(id, args, release, () =>
+      inspectHold(services, id, args, release),
+    );
+    expect(result).toMatchObject({
+      changed: false,
+      missing: release ? ["reason"] : ["reason", "condition"],
+    });
+    expect(issue.labels).toContain("factory:hold");
+  }
   const inspection = await decide();
   expect(inspection.evidence).toBeTruthy();
   for (const response of [inspection, await decide()]) {

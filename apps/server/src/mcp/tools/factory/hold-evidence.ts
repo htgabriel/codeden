@@ -204,8 +204,8 @@ export async function inspectHold(
     requiredArguments: {
       issueNumber: n,
       evidence,
-      reason: input.reason ?? "<cite current facts and owner>",
-      ...(!release ? { condition: input.condition ?? "<objective exit condition>" } : {}),
+      ...(input.reason ? { reason: input.reason } : {}),
+      ...(!release && input.condition ? { condition: input.condition } : {}),
       prNumber: input.prNumber,
       documents: input.documents,
     },
