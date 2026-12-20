@@ -187,6 +187,75 @@ describe("approvals nobody is watching (§10.1, §11.2)", () => {
     expect(noAnswerDenial(WAIT)).toMatch(/30 minutes/);
   });
 
+  it.each([
+    ["outside_worktree", "Writes an output path only known when the command runs"],
+    ["secrets", "Reads CodeDen's own home: ../services/ClubSettingsService.js"],
+  ] as const)(
+    "recovers an automated factory %s request without opening a permission wait",
+    async (action, reason) => {
+      const item = approval("recovery", factory.id);
+      if (!item.itemId || !item.requestId) throw new Error("Missing request fixture IDs");
+      const transcript = new Map<string, Item>([
+        [
+          item.itemId,
+          {
+            id: item.itemId,
+            kind: "approval_request",
+            status: "in_progress",
+            requestId: item.requestId,
+            action,
+            title: "Edit project file",
+            reason,
+            command: "python edit_controller.py",
+            options: ["allow_once", "deny"],
+          },
+        ],
+      ]);
+      const h = harness([factory], "software_factory", transcript);
+      h.service.start();
+      h.raise(item);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.respond).toHaveBeenCalledWith(factory.id, {
+        requestId: item.requestId,
+        response: expect.objectContaining({
+          decision: "deny",
+          decidedBy: "policy",
+          message: expect.stringContaining("literal paths"),
+        }),
+      });
+      await vi.advanceTimersByTimeAsync(WAIT);
+      expect(h.respond).toHaveBeenCalledTimes(1);
+      h.service.stop();
+    },
+  );
+
+  it("does not change the handling of a user's own file approval", async () => {
+    const item = approval("user-path", user.id);
+    if (!item.itemId || !item.requestId) throw new Error("Missing request fixture IDs");
+    const transcript = new Map<string, Item>([
+      [
+        item.itemId,
+        {
+          id: item.itemId,
+          kind: "approval_request",
+          status: "in_progress",
+          requestId: item.requestId,
+          action: "outside_worktree",
+          title: "Write file",
+          reason: "Outside worktree",
+          command: "touch file",
+          options: ["allow_once", "deny"],
+        },
+      ],
+    ]);
+    const h = harness([user], "software_factory", transcript);
+    h.service.start();
+    h.raise(item);
+    await vi.advanceTimersByTimeAsync(WAIT);
+    expect(h.respond).not.toHaveBeenCalled();
+    h.service.stop();
+  });
+
   it("never denies what the user answered, and leaves the user's own sessions waiting", async () => {
     const h = harness([automation, user]);
     h.service.start();
