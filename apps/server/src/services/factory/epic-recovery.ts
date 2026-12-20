@@ -131,10 +131,7 @@ export function requestPlan(
   const noticeId = `${id}-${now.getTime()}`;
   const note = `Epic #${n}: PM to ${base.request}`;
   const context = base.partial
-    ? "Reconcile merged PR #" +
-      item.pr?.number +
-      " against original issue #" +
-      n +
+    ? `Reconcile ${item.pr?.state === "merged" ? `merged PR #${item.pr.number}` : "merged work"} against original issue #${n}` +
       ". Check remaining acceptance criteria and recorded splits. If no work remains and the checklist is empty, submit the integrated QA report on current green main via factory_epic instead of inventing a child. "
     : "";
   const text = `${note}\n${context}Existing checklist: ${base.children.join(", ")}. ${instructions}`;

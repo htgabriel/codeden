@@ -1,5 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { triageIssue } from "../src/mcp/tools/pm/github";
+import { GithubFactoryPort } from "../src/services/factory/github-port";
+import type { GithubService } from "../src/services/github/github-service";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
 import { factorySteps } from "./support/factory-steps";
 
@@ -202,4 +204,112 @@ it("blocks partial references until the entire list is valid", async () => {
   mixed.body = "Depends on #2, #3, #4.";
   await tick();
   expect(byIssue(mixed.number)?.dependsOn).toEqual([2, 3, 4]);
+});
+
+function closedPrerequisite() {
+  const parent = issue("Counter core", "Core");
+  const pr = env.gh.openPr({ sessionId: null, title: parent.title, files: ["core.ts"] });
+  pr.ref.state = "merged";
+  pr.linkedIssues = [parent.number];
+  env.gh.closeIssue(parent.number);
+  const row = env.factory.data.createItem({
+    projectId: env.project.id,
+    workKey: `issue:${parent.number}`,
+    source: "issue",
+    title: parent.title,
+    summary: "",
+    trust: "trusted",
+    stage: "merged",
+    issue: parent,
+    pr: pr.ref,
+  });
+  const successor = issue("Counter history", `Depends on #${parent.number}`);
+  return { parent, row, successor };
+}
+
+it.each([
+  { hasChild: true, ownPr: true },
+  { hasChild: true, ownPr: false },
+  { hasChild: false, ownPr: true },
+])(
+  "cold start with closed prerequisite, continuation=$hasChild, own PR=$ownPr",
+  async ({ hasChild, ownPr }) => {
+    env = createFactoryEnv({ limits: { maxConcurrentSessions: 6 } });
+    await enable();
+    const { parent, row, successor } = closedPrerequisite();
+    // closed-issues.ts leaves pr null when another PR resolved this issue.
+    if (!ownPr) env.factory.data.updateItem(row.id, (i) => ({ ...i, pr: null }));
+    const child = hasChild
+      ? issue("Remaining core", `Continuação de #${parent.number}, no épico.`)
+      : null;
+    env.restart();
+    await tick();
+    expect(parent.state).toBe("closed");
+    if (!child) {
+      expect(byIssue(successor.number)?.stage).toBe("building");
+      return;
+    }
+    expect(byIssue(successor.number)?.stage).toBe("backlog");
+    expect(item(row.id).epic).toMatchObject({
+      partial: true,
+      request: "closed",
+      children: [child.number],
+    });
+    expect(env.inbox.find(`factory-epic-${row.id}`)?.status).toBe("open");
+    env.restart();
+    await tick();
+    expect(byIssue(successor.number)?.builderSessionId).toBeNull();
+  },
+);
+
+function mainPort(runs: Array<[string, string, number?]>) {
+  const check_runs = runs.map(([name, conclusion, app = 15368], id) => ({
+    id,
+    name,
+    app: { id: app },
+    status: "completed",
+    conclusion,
+  }));
+  const rest = {
+    repos: {
+      getBranch: async () => ({ data: { commit: { sha: "a".repeat(40) } } }),
+      getCombinedStatusForRef: async () => ({ data: { statuses: [], total_count: 0 } }),
+    },
+    checks: { listForRef: async () => ({ data: { check_runs, total_count: check_runs.length } }) },
+  };
+  return new GithubFactoryPort({
+    githubRepo: () => ({ owner: "acme", repo: "app", defaultBranch: "main" }),
+    client: { run: (fn: (o: { rest: typeof rest }) => unknown) => fn({ rest }) },
+  } as unknown as GithubService);
+}
+
+it("does not dispatch a successor on preview alone when REST main skipped Quality gates", async () => {
+  env = createFactoryEnv();
+  await enable();
+  const { successor } = closedPrerequisite();
+  const read = async (gate: string, preview: string) =>
+    mainPort([
+      ["Quality gates", gate],
+      ["Preview", preview],
+    ]).mainHead(env.project.id);
+  env.gh.main = await read("skipped", "success");
+  await tick();
+  expect(byIssue(successor.number)?.stage).toBe("backlog");
+  expect(env.gh.main.checks).toBe("pending");
+  env.gh.main = await read("success", "skipped");
+  expect(env.gh.main.checks).toBe("success");
+  await tick();
+  expect(byIssue(successor.number)?.stage).toBe("building");
+});
+
+it("only accepts a matching successful replacement for a skipped quality gate on main", async () => {
+  const checks = async (app: number) =>
+    (
+      await mainPort([
+        ["Quality gates", "skipped"],
+        ["Quality gates", "success", app],
+      ]).mainHead("p")
+    ).checks;
+  expect(await checks(15368)).toBe("success");
+  expect(await checks(999)).toBe("pending");
 });

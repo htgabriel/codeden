@@ -199,10 +199,13 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
     )
       continue;
     const live = ctx.github.issue(project.id, item.issue.number);
+    // A trusted continuation is evidence of remaining work even if the merge closed its parent.
     if (
-      live?.state !== "open" ||
-      item.pr?.state !== "merged" ||
-      ctx.github.mergedPrClosing(project.id, live.number)?.number === item.pr.number
+      !live ||
+      (!continuations.has(live.number) &&
+        (item.pr?.state !== "merged" ||
+          live.state !== "open" ||
+          ctx.github.mergedPrClosing(project.id, live.number)?.number === item.pr.number))
     )
       continue;
     const saved = ctx.store.updateItem(item.id, (i) => ({
@@ -221,8 +224,15 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
     if (!item.issue || item.trust !== "trusted" || !isEpicItem(ctx, item)) continue;
     const number = item.issue.number;
     const live = ctx.github.issue(project.id, number);
-    if (item.epic?.partial && live?.state === "closed") {
-      if (!item.epic.report && item.epic.request !== "closed") {
+    const previous = item.epic;
+    const children = [...(previous?.children ?? [])];
+    if (previous?.partial)
+      for (const child of continuations.get(number) ?? []) {
+        if (!children.includes(child) && children.length < 50) children.push(child);
+      }
+    const added = children.length !== (previous?.children.length ?? 0);
+    if (previous?.partial && live?.state === "closed") {
+      if (added || (!previous.report && previous.request !== "closed")) {
         const title = `Closed partial issue #${number} still needs verification`;
         raiseInbox(ctx, {
           id: `factory-epic-${item.id}`,
@@ -234,11 +244,12 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
           title,
           body: "Reopen the original issue to record integrated evidence before releasing dependents.",
         });
-        const partial = item.epic;
         ctx.store.updateItem(item.id, (i) => ({
           ...i,
           epic: {
-            ...partial,
+            ...previous,
+            children,
+            report: undefined,
             request: "closed",
             noticeId: undefined,
             escalatedAt: ctx.now().toISOString(),
@@ -262,13 +273,6 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
     }
     if (live?.state !== "open" || issueHeld(live)) continue;
     const spec = fingerprint(live);
-    const previous = item.epic;
-    const children = [...(previous?.children ?? [])];
-    if (previous?.partial)
-      for (const child of continuations.get(number) ?? []) {
-        if (!children.includes(child) && children.length < 50) children.push(child);
-      }
-    const added = children.length !== (previous?.children.length ?? 0);
     const waiting = children.filter((n) => !landed(index.get(n)));
     let request = "";
     let note = `Epic: waiting for ${waiting.map((n) => `#${n}`).join(", ")}`;

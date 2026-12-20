@@ -717,9 +717,23 @@ export class GithubFactoryPort implements FactoryGithub {
             })),
         ];
         const failed = states.filter((s) => s.state === "failure").map((s) => s.name);
+        if (failed.length > 0) return { state: "failure" as const, failed };
+        // An optional preview cannot replace the required gate on this SHA.
+        const skippedGate = checks.some(
+          (run) =>
+            run.conclusion === "skipped" &&
+            /^quality gates$/i.test(run.name) &&
+            !checks.some(
+              (other) =>
+                other.name === run.name &&
+                other.app?.id === run.app?.id &&
+                other.status === "completed" &&
+                other.conclusion === "success",
+            ),
+        );
+        if (skippedGate) return { state: "pending" as const, failed };
         if (states.length === 0 && cancelled.length === 0)
           return { state: "none" as const, failed };
-        if (failed.length > 0) return { state: "failure" as const, failed };
         if (states.some((s) => s.state === "pending")) return { state: "pending" as const, failed };
         if (cancelled.length > 0) {
           const covered =
