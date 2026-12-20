@@ -6,6 +6,19 @@ import { type FactoryContext, raiseInbox } from "./context";
 import { parseDependencies } from "./dependencies";
 import { requestPlan } from "./epic-recovery";
 import { issueHeld } from "./hold";
+import { isTrustedAuthor, trustedLogins } from "./trust";
+
+// Explicit leading declaration used by FutJa #1506. Never infer a split from prose.
+function continuationOf(body: string | null) {
+  const first = body?.split(/[,.\n]/, 1)[0]?.trim();
+  for (const prefix of ["Continua\u00e7\u00e3o de #", "Continuation of #"]) {
+    if (!first?.startsWith(prefix)) continue;
+    const value = first.slice(prefix.length);
+    const n = Number(value);
+    if (Number.isSafeInteger(n) && n > 0 && String(n) === value) return n;
+  }
+  return null;
+}
 
 type Epic = NonNullable<FactoryItem["epic"]>;
 export type EpicUpdate = { number: number; children?: number[]; report?: Epic["report"] };
@@ -110,8 +123,8 @@ export async function recordEpic(ctx: FactoryContext, project: Project, input: E
     )
       throw conflict("Link the integrated evidence comment on this epic.");
     if (
-      epic.request === "plan" ||
-      !epic.children.length ||
+      ((epic.request === "plan" || !epic.children.length) &&
+        !(epic.partial && !epic.children.length)) ||
       !epic.children.every((n) => landed(index.get(n)))
     )
       throw conflict("Child merges are incomplete.");
@@ -152,13 +165,26 @@ export function partialScope(live: GithubIssue, now: Date): Epic {
 
 /** One outstanding PM responsibility per epic. A missed wake gets one retry, then an inbox item. */
 export async function reconcileEpics(ctx: FactoryContext, project: Project) {
+  const trusted = trustedLogins(
+    project.factoryLimits,
+    await ctx.github.viewerLogin().catch(() => null),
+  );
   const index = issueIndex(ctx, project.id);
   // A non-closing merge on an open prerequisite needs an explicit scope check.
   // Include held successors in this read only. Never dispatch or release them.
-  const dependencies = new Set(
-    ctx.github.openIssues(project.id).flatMap((i) => parseDependencies(i.body ?? "")),
-  );
+  const dependencies = new Set<number>();
+  const continuations = new Map<number, number[]>();
+  for (const live of ctx.github.openIssues(project.id)) {
+    if (!isTrustedAuthor(live.author, trusted)) continue;
+    for (const n of parseDependencies(live.body ?? "")) dependencies.add(n);
+    const parent = continuationOf(live.body);
+    if (parent && parent !== live.number) {
+      dependencies.add(parent);
+      continuations.set(parent, [...(continuations.get(parent) ?? []), live.number]);
+    }
+  }
   for (const child of index.values()) {
+    if (child.trust !== "trusted") continue;
     for (const n of [...(child.dependsOn ?? []), ...(child.epic?.children ?? [])])
       dependencies.add(n);
   }
@@ -196,7 +222,7 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
     const number = item.issue.number;
     const live = ctx.github.issue(project.id, number);
     if (item.epic?.partial && live?.state === "closed") {
-      if (!item.epic.report && !item.epic.escalatedAt) {
+      if (!item.epic.report && item.epic.request !== "closed") {
         const title = `Closed partial issue #${number} still needs verification`;
         raiseInbox(ctx, {
           id: `factory-epic-${item.id}`,
@@ -211,7 +237,12 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
         const partial = item.epic;
         ctx.store.updateItem(item.id, (i) => ({
           ...i,
-          epic: { ...partial, noticeId: undefined, escalatedAt: ctx.now().toISOString() },
+          epic: {
+            ...partial,
+            request: "closed",
+            noticeId: undefined,
+            escalatedAt: ctx.now().toISOString(),
+          },
           note: title,
         }));
       }
@@ -232,11 +263,22 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
     if (live?.state !== "open" || issueHeld(live)) continue;
     const spec = fingerprint(live);
     const previous = item.epic;
-    const children = previous?.children ?? [];
+    const children = [...(previous?.children ?? [])];
+    if (previous?.partial)
+      for (const child of continuations.get(number) ?? []) {
+        if (!children.includes(child) && children.length < 50) children.push(child);
+      }
+    const added = children.length !== (previous?.children.length ?? 0);
     const waiting = children.filter((n) => !landed(index.get(n)));
     let request = "";
     let note = `Epic: waiting for ${waiting.map((n) => `#${n}`).join(", ")}`;
-    if (!children.length || previous?.spec !== spec || previous.request === "plan")
+    if (
+      added ||
+      (!children.length && !previous?.report) ||
+      previous?.spec !== spec ||
+      previous.request === "plan" ||
+      previous.request === "closed"
+    )
       request = "plan";
     else if (waiting.length) {
       const blocked = waiting.filter(
@@ -256,7 +298,7 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
     }
     const id = `factory-epic-${item.id}`;
     const now = ctx.now();
-    const same = previous?.request === request && previous.spec === spec;
+    const same = !added && previous?.request === request && previous.spec === spec;
     const alert = ctx.inbox.find(id);
     if (alert?.status === "open" && !same)
       ctx.inbox.close(alert, "resolved", { note: "Epic status changed" });

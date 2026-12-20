@@ -116,7 +116,7 @@ it("947375: preserve #1487 after #1505 and require the existing continuation plu
     return live;
   };
   const original = issue(1487, "Two deliveries");
-  const follow = issue(1506, "Second delivery", ["factory:hold"]);
+  const follow = issue(1506, "Continua\u00e7\u00e3o de #1487, no epico #1485", ["factory:hold"]);
   const successor = issue(1488, "Depends on #1487", ["factory:hold"]);
   const merged = (n: number, pr: number) =>
     env.factory.data.createItem({
@@ -144,7 +144,7 @@ it("947375: preserve #1487 after #1505 and require the existing continuation plu
   };
   expect(current()).toMatchObject({
     stage: "merged",
-    epic: { partial: true, request: "plan", attempts: 1 },
+    epic: { partial: true, request: "plan", attempts: 1, children: [1506] },
   });
   expect(notices()).toHaveLength(1);
   expect(env.gh.issues).toHaveLength(3);
@@ -218,4 +218,96 @@ it("does not spend a request while the resident provider has a known reset", asy
   env.clock.offsetMs += 43 * 60000;
   await tick();
   expect(notices()).toHaveLength(1);
+});
+
+it("ignores untrusted dependencies, rechecks a reopened prerequisite and accepts verified full delivery without dummy work", async () => {
+  const projectId = env.project.id;
+  const stage = env.gh.openIssue({ projectId, title: "Complete delivery", author: "codeden" });
+  const { number, url, title } = stage;
+  const first = env.factory.data.createItem({
+    projectId,
+    workKey: `issue:${number}`,
+    source: "issue",
+    title,
+    summary: "",
+    trust: "trusted",
+    stage: "merged",
+    issue: { number, url, title },
+    pr: { number: 33, state: "merged", title, url },
+  });
+  env.gh.openIssue({
+    projectId,
+    title: "Untrusted",
+    author: "stranger",
+    body: `Depends on #${number}`,
+  });
+  await tick();
+  expect(env.factory.data.item(first.id)?.epic).toBeUndefined();
+  env.gh.openIssue({
+    projectId,
+    title: "Next",
+    author: "codeden",
+    labels: ["factory:hold"],
+    body: `Depends on #${number}`,
+  });
+  await tick();
+  expect(notices()).toHaveLength(1);
+  stage.state = "closed";
+  await tick();
+  expect(env.factory.data.item(first.id)?.epic?.request).toBe("closed");
+  stage.state = "open";
+  env.clock.offsetMs += 1000;
+  await tick();
+  expect(notices()).toHaveLength(2);
+  const report = { url: `${url}#issuecomment-123`, sha: "b".repeat(40) };
+  env.gh.main.sha = report.sha;
+  env.gh.main.checks = "pending";
+  await expect(env.factory.recordEpic(projectId, { number, report })).rejects.toThrow(/green/);
+  env.gh.main.checks = "success";
+  await env.factory.recordEpic(projectId, { number, report });
+  await tick();
+  expect(env.factory.data.item(first.id)?.epic?.report).toEqual(report);
+  expect(notices()).toHaveLength(2);
+});
+
+it("a different PM question cannot hide an unanswered assignment forever", async () => {
+  const pm = {
+    ...sampleSession,
+    role: "pm" as const,
+    status: "idle" as const,
+    projectId: env.project.id,
+  };
+  env.store.append([{ type: "session.created", sessionId: pm.id, payload: { session: pm } }]);
+  const stamp = env.now().toISOString();
+  env.inbox.put({
+    id: "other-question",
+    kind: "question",
+    status: "open",
+    priority: "normal",
+    notify: "needs_you",
+    title: "Another task",
+    body: null,
+    projectId: pm.projectId,
+    sessionId: pm.id,
+    threadId: null,
+    itemId: null,
+    requestId: null,
+    issue: null,
+    pr: null,
+    automationRunId: null,
+    createdAt: stamp,
+    updatedAt: stamp,
+    resolvedAt: null,
+    resolution: null,
+  });
+  open();
+  await tick();
+  env.restart();
+  env.clock.offsetMs += 121 * 60000;
+  await tick();
+  expect(notices()).toHaveLength(0);
+  expect(
+    env.notices.some((n) => n.target === "orchestrator" && n.title.includes("PM escalation")),
+  ).toBe(true);
+  expect(env.inbox.find("other-question")?.status).toBe("open");
 });

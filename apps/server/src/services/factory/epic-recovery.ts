@@ -86,7 +86,7 @@ export function requestPlan(
       { actor: "factory", origin: "epic reconciliation" },
     );
   };
-  if (status.human) {
+  if (status.human && age < deadline) {
     const note = `PM waiting for decision ${status.human.id}`;
     if (item.note !== note || !prior)
       save({ ...base, startedAt, attempts, requestedAt: prior?.requestedAt ?? stamp }, note);
@@ -135,7 +135,7 @@ export function requestPlan(
       item.pr?.number +
       " against original issue #" +
       n +
-      ". Check remaining acceptance criteria and recorded splits. "
+      ". Check remaining acceptance criteria and recorded splits. If no work remains and the checklist is empty, submit the integrated QA report on current green main via factory_epic instead of inventing a child. "
     : "";
   const text = `${note}\n${context}Existing checklist: ${base.children.join(", ")}. ${instructions}`;
   save({ ...base, startedAt, noticeId, attempts: attempts + 1 }, `${note} (${diagnosis})`);
