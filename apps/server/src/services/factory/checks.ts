@@ -342,7 +342,19 @@ export function evaluateChecks(i: CheckInputs): { checks: MergeCheck[]; outcome:
   else if (i.revert)
     set("ui_evidence", "skipped", "A revert: it restores UI that was reviewed with screenshots");
   else if (i.evidence === true) set("ui_evidence", "pass", "Screenshots attached");
-  else if (i.evidence === null) set("ui_evidence", "pending", "Checking for screenshots");
+  else if (
+    reviewed &&
+    /^No visual impact: [^\r\n]{15,}$/im.test(i.pr.body) &&
+    i.pr.headSha &&
+    (!i.review ||
+      i.approvedHead !== i.pr.headSha ||
+      i.recheck ||
+      (i.review.verdict === "approve" && /^\[no-visual-impact\] \S/.test(i.review.summary)))
+  ) {
+    if (!i.review || i.approvedHead !== i.pr.headSha || i.recheck)
+      set("ui_evidence", "pending", "Awaiting independent confirmation of no visual impact");
+    else set("ui_evidence", "skipped", "Reviewer confirmed no visual impact on this commit");
+  } else if (i.evidence === null) set("ui_evidence", "pending", "Checking for screenshots");
   else
     set(
       "ui_evidence",

@@ -295,6 +295,23 @@ describe("merge checks (§10.1 step 4)", () => {
     expect(notAuthorFixable({ ...(never as MergeCheck), detail: "CI failed: test" })).toBe(false);
   });
 
+  it("ONL #715: only a current independent verdict can confirm a nonvisual cleanup", () => {
+    const change = pr({
+      files: ["src/Button.tsx", "test/button.test.ts"],
+      body: `${pr().body}\nNo visual impact: removed unused prop passed nowhere`,
+    });
+    const review = { ...approve, summary: "[no-visual-impact] Checked render paths" };
+    const state = (patch: Partial<Parameters<typeof checks>[0] & object>) =>
+      checks({ pr: change, evidence: false, review, ...patch }).checks.find(
+        (c) => c.name === "ui_evidence",
+      )?.state;
+    expect(state({ review: null })).toBe("pending");
+    expect(state({ review: approve })).toBe("fail");
+    expect(state({ approvedHead: "old" })).not.toBe("skipped");
+    expect(state({ reviewOff: true })).toBe("fail");
+    expect(state({})).toBe("skipped");
+  });
+
   it("fail on red CI, missing CI, missing tests, a rejected review, size and missing screenshots", () => {
     const failed = (r: ReturnType<typeof checks>) =>
       r.checks.filter((c) => c.state === "fail").map((c) => c.name);

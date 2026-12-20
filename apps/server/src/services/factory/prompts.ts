@@ -95,6 +95,8 @@ const PR_STEPS = [
   "- Run the project's tests and linters until they pass.",
   "- Commit, then open the pull request with `create_pull_request` (it links the issue with `Fixes #N`). Its body must include a `## Test results` section: the commands you ran and what passed.",
   "- Attach the raw test output with `attach_evidence` (`testOutput`).",
+  "- Use web QA where sufficient. Native bugs, device behavior and release validation need physical QA (Android first, iOS when required). Respect stricter project rules. While waiting, put QA: running or QA: device unavailable on its own PR line and update it when done. Never claim unperformed QA.",
+  "- For a nonvisual cleanup in UI files, explain it on a PR line starting with No visual impact: followed by the concrete reason (at least 15 characters). This never replaces mandatory QA.",
   "- If you changed anything visible in a UI, start the dev server, take browser screenshots of the change and attach them with `attach_evidence` (`files`).",
   "- Call `finish` with the outcome, a summary, the tests you ran and the changed files.",
 ];
@@ -329,6 +331,7 @@ export function reviewerPrompt(
     untrustedCommentsLine(lessons.untrusted),
     CODEDEN_HOME_RULE,
     "",
+    "For a nonvisual UI cleanup only, if the diff independently proves no visual impact and project QA policy permits it, start the approval summary with [no-visual-impact] followed by your reason. Never exempt required native, release or visual QA.",
     BLOCKING_VS_FOLLOW_UPS,
     `Then submit one verdict with \`factory_submit_review\`: \`approve\` only when everything holds, \`request_changes\` for fixable problems (they go back to the author), \`reject\` when the change should not exist. Be specific in the summary (up to ${REVIEW_SUMMARY_MAX.toLocaleString("en-US")} characters are stored). ${INLINE_REVIEW_FINDINGS} ${SUBMIT_REVIEW_RETRY}`,
     lessons.learn ? LESSONS_ASK : "",
@@ -352,6 +355,7 @@ export function fixPrompt(
       ? `It also has merge conflicts with \`${conflictsWith}\`: rebase onto the latest \`origin/${conflictsWith}\` first and resolve them, keeping both sides' intent.`
       : "",
     "",
+    "For metadata or evidence alone, update the PR and verify the required checks reran where authorized. Never push an empty change, fabricate evidence or reuse a stale report. For code changes:",
     "Fix these in the same branch, run the tests, commit and push (call `create_pull_request` again to update the PR), attach fresh test output with `attach_evidence`, then call `finish`.",
   ]
     .filter((l) => l !== "")

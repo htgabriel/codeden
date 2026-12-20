@@ -233,8 +233,15 @@ export async function advanceVerifying(
     ...i,
     pr: pr.ref,
     checks: sameChecks(i.checks, checks) ? i.checks : checks,
-    nudges: nudgesFor(i.nudges, i.review),
-    note: i.nudges.ci_unavailable ? null : i.note,
+    nudges:
+      i.nudges.repair_wait && outcome !== "fail"
+        ? Object.fromEntries(
+            Object.entries(nudgesFor(i.nudges, i.review)).filter(
+              ([k]) => k !== "repair_wait" && !k.startsWith("waiting_repair_state_"),
+            ),
+          )
+        : nudgesFor(i.nudges, i.review),
+    note: i.nudges.ci_unavailable || (i.nudges.repair_wait && outcome !== "fail") ? null : i.note,
   }));
 
   if (outcome !== "pass" && current.nudges.ready) {
@@ -281,7 +288,14 @@ export async function advanceVerifying(
         return loop;
       }
     }
-    return handleFailure(ctx, project, loop, current, conflicting ? baseBranchOf(project) : null);
+    return handleFailure(
+      ctx,
+      project,
+      loop,
+      current,
+      conflicting ? baseBranchOf(project) : null,
+      pr,
+    );
   }
   if (outcome === "pending") {
     // A finished review is useful on GitHub before CI finishes. Publish only when

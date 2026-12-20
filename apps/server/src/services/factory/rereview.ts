@@ -129,12 +129,15 @@ function stale(key: string): boolean {
     [
       "ready",
       "ready_checked",
+      "repair_wait",
       MERGE_QUEUED,
       "reviewer",
       "rereview_pending",
       "rereview_sent",
       "reviewer_restarted",
-    ].includes(key) || key.startsWith("conflict_from_")
+    ].includes(key) ||
+    key.startsWith("waiting_repair_state_") ||
+    key.startsWith("conflict_from_")
   );
 }
 
@@ -181,7 +184,8 @@ export function resumeReview(
       // also starts the automatic re-reviews afresh.
       ...Object.fromEntries(
         Object.entries(withoutRecheck(withoutStrikes(i.nudges))).filter(
-          ([k]) => !stale(k) && !(opts.retry && k.startsWith(AUTO)),
+          ([k]) =>
+            !stale(k) && !(opts.retry && (k.startsWith(AUTO) || k.startsWith("repair_state_"))),
         ),
       ),
       [CLEAN_REVIEW]: at,
