@@ -55,7 +55,16 @@ it("requires a green main and recovered PR for a PM technical resume", async () 
   const checks = item(id).checks;
   env.factory.data.updateItem(id, (i) => ({
     ...i,
-    checks: [...checks, { name: "ui_evidence", state: "fail", detail: "missing" }],
+    checks: [
+      ...checks,
+      {
+        name: "ui_evidence",
+        state: "fail",
+        detail: "missing",
+        escalate: false,
+        at: env.now().toISOString(),
+      },
+    ],
   }));
   await expect(resume()).rejects.toThrow();
   env.factory.data.updateItem(id, (i) => ({ ...i, checks }));
