@@ -355,7 +355,7 @@ export function fixPrompt(
       ? `It also has merge conflicts with \`${conflictsWith}\`: rebase onto the latest \`origin/${conflictsWith}\` first and resolve them, keeping both sides' intent.`
       : "",
     "",
-    "For metadata or evidence alone, update the PR and verify the required checks reran where authorized. Never push an empty change, fabricate evidence or reuse a stale report. For code changes:",
+    "For metadata or evidence alone, use revalidateReport: true for an authorized report-only correction, update the PR and verify the required checks reran where authorized. Never push an empty change, fabricate evidence or reuse a stale report. For code changes:",
     "Fix these in the same branch, run the tests, commit and push (call `create_pull_request` again to update the PR), attach fresh test output with `attach_evidence`, then call `finish`.",
   ]
     .filter((l) => l !== "")
