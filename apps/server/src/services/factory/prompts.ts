@@ -114,6 +114,7 @@ const WORK_RULES = [
   "Rules: work only in this worktree, keep the change small and focused, stay out of protected areas (CodeDen's own `.codeden/` folder is always one: a change there never merges by itself), and never deploy or release anything. Don't stop to ask the user: make the reasonable call within the issue and the vision and say what you assumed in the pull request. If you truly cannot go on, call `finish` with outcome `blocked`.",
   FOREGROUND_COMMANDS,
   NON_INTERACTIVE_COMMANDS,
+  "For routine file work, use native edit tools and literal paths inside your worktree. Put previews or scratch output in a task-local folder there and keep it out of the commit. When a file operation is denied, switch to a scoped edit or a literal repository path instead of asking for broader access; skip optional work rather than blocking. Ask for a decision only if a material product rule is genuinely ambiguous or a required step cannot safely proceed.",
   UNTRUSTED_INPUT,
   CODEDEN_HOME_RULE,
 ];

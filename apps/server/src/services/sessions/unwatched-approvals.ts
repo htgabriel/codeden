@@ -1,6 +1,7 @@
 import type { InboxItem, RawEventEnvelope, RespondRequest, Session } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
 import { errorMessage } from "../errors";
+import { isFactorySession } from "../factory/starter";
 import { UNATTENDED_APPROVAL, unattendedSession } from "../factory/unattended";
 import type { InboxService } from "../inbox-service";
 import type { ProjectService } from "../projects/project-service";
@@ -18,6 +19,15 @@ export function noAnswerDenial(waitMs: number): string {
     "- If the task can't be finished without it, say what you needed and why in your final message, or call `finish` with outcome `blocked`, so the user sees it.",
   ].join("\n");
 }
+
+/** Fail closed promptly for factory file operations. This never permits the original call. */
+export const FACTORY_FILE_RECOVERY = [
+  "Not approved: this filesystem operation cannot run as submitted. Do not wait or repeat it.",
+  "- For editing source, use the provider's file-edit tool on the explicit repository path instead of rewriting it through a shell script.",
+  "- For temporary output, use a task-local scratch directory inside the worktree with literal paths; keep scratch files out of the commit.",
+  "- Do not access CodeDen's home, login files or credentials, or change the permission rules. If the step is optional, skip it and keep working.",
+  "- If no in-worktree alternative can satisfy the acceptance criteria, record the reason with factory_record_decision (needsHuman: true) and continue independent work.",
+].join("\n");
 
 /**
  * True for sessions the user is unlikely to be watching: started by an automation, a PM or the
@@ -50,6 +60,7 @@ export interface UnwatchedApprovalsDeps {
  * (`cancel`, no data sent), so the agent carries on instead of waiting forever (fail closed).
  * - The PM and the factory's sessions in a dark factory are answered at once, as their questions
  *   are answered at once.
+ * - A software factory's protected file requests are denied immediately with recovery guidance.
  * - Sessions started by an automation, a PM or the factory otherwise wait
  *   {@link UNWATCHED_APPROVAL_WAIT_MS} for the user. A scheduled run then finishes instead of
  *   blocking the next ones.
@@ -102,6 +113,10 @@ export class UnwatchedApprovals {
       void this.close(item, UNATTENDED_APPROVAL);
       return;
     }
+    if (this.isFactoryFileApproval(item, session)) {
+      void this.close(item, FACTORY_FILE_RECOVERY);
+      return;
+    }
     if (!isUnwatched(session)) return;
     const waitMs = this.deps.waitMs ?? UNWATCHED_APPROVAL_WAIT_MS;
     const age = (this.deps.now?.() ?? Date.now()) - Date.parse(item.createdAt);
@@ -114,6 +129,32 @@ export class UnwatchedApprovals {
     );
     timer.unref?.();
     this.timers.set(item.id, timer);
+  }
+
+  /** Only the factory's own file/credential requests get this immediate, non-approving reply. */
+  private isFactoryFileApproval(item: InboxItem, session: Session): boolean {
+    if (
+      item.kind !== "approval" ||
+      !item.itemId ||
+      !session.projectId ||
+      !isFactorySession(session)
+    ) {
+      return false;
+    }
+    const approval = this.deps.repo.item(session.id, item.itemId)?.item;
+    if (
+      approval?.kind !== "approval_request" ||
+      approval.status !== "in_progress" ||
+      approval.requestId !== item.requestId ||
+      (approval.action !== "outside_worktree" && approval.action !== "secrets")
+    ) {
+      return false;
+    }
+    try {
+      return this.deps.projects.get(session.projectId).autonomyMode === "software_factory";
+    } catch {
+      return false;
+    }
   }
 
   /** A question that is an MCP server's form (its transcript item names the server). */
