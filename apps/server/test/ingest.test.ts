@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Database, openDatabase } from "../src/db/client";
 import { ingestRunnerEvent, lastAckedSeq } from "../src/events/ingest";
 import { EventStore } from "../src/events/store";
+import { InboxService } from "../src/services/inbox-service";
+import { QuestionBroker } from "../src/services/sessions/questions";
 import { sampleSession } from "./helpers";
 import { removeTree } from "./support/remove-tree";
 
@@ -38,6 +40,48 @@ const agent = (event: AgentEvent): RunnerEventMessage =>
 describe("ingestRunnerEvent", () => {
   beforeEach(() => {
     seq = 0;
+  });
+
+  it("keeps one deferred decision across runner exit and never revives a human dismissal", async () => {
+    const broker = () =>
+      new QuestionBroker({ db: database.db, store, sendMessage: () => async () => {} });
+    const inbox = () => new InboxService(database.db, store, () => async () => {});
+    for (const e of [
+      agent({ type: "thread.started", thread: { id: "t" } }),
+      agent({ type: "turn.started", threadId: "t", turnId: "a" }),
+    ])
+      ingestRunnerEvent(database.db, store, "r1", e);
+    const abort = new AbortController();
+    const pending = broker().ask(
+      "s1",
+      { threadId: "t", turnId: "a" },
+      { question: "Reexport?", options: [], multiSelect: false, allowFreeText: true },
+      abort.signal,
+    );
+    abort.abort();
+    await pending;
+    const exit = () =>
+      ingestRunnerEvent(
+        database.db,
+        store,
+        "r1",
+        msg({ kind: "session.process", sessionId: "s1", state: "exited", reason: "runner_exit" }),
+      );
+    const original = inbox().list()[0];
+    if (!original?.requestId) throw new Error("missing question");
+    exit();
+    database.close();
+    database = openDatabase(join(dir, "codeden.db"));
+    store = new EventStore(database.db);
+    exit();
+    expect(
+      inbox()
+        .list()
+        .map((i) => i.id),
+    ).toEqual([original.id]);
+    await broker().respond("s1", original.requestId, { kind: "cancel" });
+    exit();
+    expect(inbox().list()).toHaveLength(0);
   });
 
   it("stores agent events with projections and derived domain events atomically", () => {

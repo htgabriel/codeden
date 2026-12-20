@@ -10,7 +10,7 @@ import {
   type Session,
   type TurnKind,
 } from "@codeden/contracts";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
 import { notices } from "../../db/schema-orchestration";
 import type { EventStore } from "../../events/store";
@@ -260,6 +260,17 @@ export class NoticeStore {
       .where(
         and(
           eq(notices.target, target),
+          // Only the current assignment can be delivered, including on startup.
+          // A superseded attempt must never ride along with the next PM message.
+          sql`(${notices.id} not like 'factory-epic-%' or exists (
+            select 1 from factory_items f join github_issues g
+              on g.project_id=f.project_id and g.number=json_extract(f.item,'$.issue.number')
+            where f.id=json_extract(${notices.notice},'$.data.itemIds[0]')
+              and json_extract(f.item,'$.epic.noticeId')=${notices.id}
+              and f.stage in ('candidate','merged') and g.state='open'
+              and not exists(select 1 from json_each(g.labels) where value='factory:hold')
+              and julianday(json_extract(f.item,'$.epic.startedAt')) + 2.0/24 > julianday(${new Date().toISOString()})
+          ))`,
           isNull(notices.deliveredAt),
           projectId === null ? undefined : eq(notices.projectId, projectId),
           or(isNull(notices.notBefore), lte(notices.notBefore, new Date().toISOString())),

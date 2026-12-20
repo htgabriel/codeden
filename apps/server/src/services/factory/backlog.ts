@@ -19,7 +19,11 @@ export function issueIndex(ctx: FactoryContext, projectId: string) {
 export function blockedBy(item: FactoryItem, index: Map<number, FactoryItem>) {
   return (item.dependsOn ?? []).filter((n) => {
     const prior = index.get(n);
-    return prior?.source === "revert" || prior?.stage !== "merged";
+    return (
+      prior?.source === "revert" ||
+      prior?.stage !== "merged" ||
+      (prior.epic?.partial && !prior.epic.report)
+    );
   });
 }
 

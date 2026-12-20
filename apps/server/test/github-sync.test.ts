@@ -170,7 +170,7 @@ describe("github sync", () => {
     expect(after.status).toBe("completed");
     expect(after.pr).toMatchObject({ number: 2, state: "merged" });
     expect(env.runnerCalls.some((c) => c.name === "session.stop")).toBe(true);
-    expect(env.gh.issues.get(1)?.comments.at(-1)?.body).toContain("Resolved by #2");
+    expect(env.gh.issues.get(1)?.comments.at(-1)?.body).toContain("Related PR #2 merged");
   });
 
   it("links a session started on a PR's branch before the first import", async () => {

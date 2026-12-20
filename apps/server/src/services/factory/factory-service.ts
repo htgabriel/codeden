@@ -177,6 +177,7 @@ export class FactoryService {
       log: deps.log,
     });
     this.ctx = {
+      db: deps.db,
       store: this.data,
       github: deps.github,
       sessions: new FactorySessions({

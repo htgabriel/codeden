@@ -108,7 +108,8 @@ it("runs three issue stages with controlled builder and reviewer responses and w
       spec: current.title,
       acceptanceCriteria: ["Counter increments"],
     });
-    await openPr(id);
+    const { pr } = await openPr(id);
+    pr.linkedIssues = [current.number];
     await tick();
     review(id);
     await env.setStatus(item(id).reviewerSessionId as string, "idle");

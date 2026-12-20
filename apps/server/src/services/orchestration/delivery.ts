@@ -132,7 +132,10 @@ export class NoticeDelivery {
   }
 
   private turnFailed(session: Session, turnId: string): void {
-    const carried = this.carried(session.id, turnId);
+    // The factory owns the persisted attempt count and reset time for these requests.
+    const carried = this.carried(session.id, turnId).filter(
+      (id) => !id.startsWith("factory-epic-"),
+    );
     if (carried.length === 0) return;
     this.deps.notices.markReturned(carried);
     const attempt = (this.failures.get(session.id) ?? 0) + 1;

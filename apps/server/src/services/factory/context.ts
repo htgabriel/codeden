@@ -30,6 +30,7 @@ import { readVision } from "./vision";
 /** Everything the loop steps need; built once by `FactoryService`. */
 export interface FactoryContext {
   store: FactoryStore;
+  db: import("../../db/client").Db;
   github: FactoryGithub;
   sessions: FactorySessions;
   projects: ProjectService;

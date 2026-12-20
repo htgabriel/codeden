@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { FactoryItem, GithubIssue, Project } from "@codeden/contracts";
 import { conflict } from "../errors";
 import { issueIndex } from "./backlog";
-import { type FactoryContext, factoryNotice, raiseInbox } from "./context";
+import { type FactoryContext, raiseInbox } from "./context";
+import { parseDependencies } from "./dependencies";
+import { requestPlan } from "./epic-recovery";
 import { issueHeld } from "./hold";
 
 type Epic = NonNullable<FactoryItem["epic"]>;
@@ -28,7 +30,12 @@ function fingerprint(issue: GithubIssue) {
 }
 
 function landed(item: FactoryItem | undefined) {
-  return item?.stage === "merged" && item.source !== "revert" && item.pr?.state === "merged";
+  return (
+    item?.stage === "merged" &&
+    item.source !== "revert" &&
+    item.pr?.state === "merged" &&
+    (!item.epic?.partial || !!item.epic.report)
+  );
 }
 
 /** The PM records references only. Neither a report nor an issue closure can merge any item. */
@@ -72,13 +79,28 @@ export async function recordEpic(ctx: FactoryContext, project: Project, input: E
     if (
       children.some((n) => {
         const child = index.get(n);
-        return child && isEpicItem(ctx, child);
+        return (
+          child &&
+          ((isEpicItem(ctx, child) && !child.epic?.partial) ||
+            (epic.partial && child.dependsOn?.includes(input.number)))
+        );
       })
     )
       throw conflict("Use executable issues, not other epic indexes.");
     if (epic.request !== "plan" && JSON.stringify(children) === JSON.stringify(epic.children))
       return epic;
-    next = { ...epic, children, request: "", attempts: 0, report: undefined };
+    if (epic.partial && epic.children.some((n) => !children.includes(n)))
+      throw conflict("Keep recorded continuation issues.");
+    next = {
+      ...epic,
+      children,
+      request: "",
+      attempts: 0,
+      report: undefined,
+      startedAt: undefined,
+      noticeId: undefined,
+      escalatedAt: undefined,
+    };
     note = `Epic: tracking ${children.map((n) => `#${n}`).join(", ")}`;
   } else {
     const report = input.report;
@@ -96,9 +118,12 @@ export async function recordEpic(ctx: FactoryContext, project: Project, input: E
     const head = await ctx.github.mainHead(project.id);
     if (head.checks !== "success" || report.sha !== head.sha)
       throw conflict("Validate the current green main SHA.");
-    next = { ...epic, report };
+    next = { ...epic, report, request: "", noticeId: undefined, escalatedAt: undefined };
     note = `Epic: PM report awaiting product acceptance ${report.url}`;
   }
+  const alert = ctx.inbox.find(`factory-epic-${item.id}`);
+  if (alert?.status === "open")
+    ctx.inbox.close(alert, "resolved", { note: "PM recorded progress" });
   ctx.store.updateItem(item.id, (i) => ({ ...i, epic: next, note }), {
     actor: "pm",
     origin: "factory_epic",
@@ -114,13 +139,84 @@ const instructions = [
   "For integration, delegate applicable end-to-end QA on green main, verify contracts, every acceptance criterion, independent reviews, PRs and SHAs. Publish actual evidence and gaps on the parent. Only after passing, record report {sha,url} with factory_epic for human acceptance. Never infer QA from merges.",
 ].join("\n");
 
+export function partialScope(live: GithubIssue, now: Date): Epic {
+  return {
+    partial: true,
+    children: [],
+    spec: fingerprint(live),
+    request: "plan",
+    attempts: 0,
+    requestedAt: now.toISOString(),
+  };
+}
+
 /** One outstanding PM responsibility per epic. A missed wake gets one retry, then an inbox item. */
 export async function reconcileEpics(ctx: FactoryContext, project: Project) {
   const index = issueIndex(ctx, project.id);
-  for (const item of ctx.store.items(project.id, ["candidate", "backlog"])) {
+  // A non-closing merge on an open prerequisite needs an explicit scope check.
+  // Include held successors in this read only. Never dispatch or release them.
+  const dependencies = new Set(
+    ctx.github.openIssues(project.id).flatMap((i) => parseDependencies(i.body ?? "")),
+  );
+  for (const child of index.values()) {
+    for (const n of [...(child.dependsOn ?? []), ...(child.epic?.children ?? [])])
+      dependencies.add(n);
+  }
+  for (const item of index.values()) {
+    if (
+      !item.issue ||
+      item.source !== "issue" ||
+      item.stage !== "merged" ||
+      item.trust !== "trusted" ||
+      item.epic ||
+      !dependencies.has(item.issue.number)
+    )
+      continue;
+    const live = ctx.github.issue(project.id, item.issue.number);
+    if (
+      live?.state !== "open" ||
+      item.pr?.state !== "merged" ||
+      ctx.github.mergedPrClosing(project.id, live.number)?.number === item.pr.number
+    )
+      continue;
+    const saved = ctx.store.updateItem(item.id, (i) => ({
+      ...i,
+      epic: partialScope(live, ctx.now()),
+    }));
+    index.set(live.number, saved);
+  }
+  for (const item of index.values()) {
+    if (
+      item.stage !== "candidate" &&
+      item.stage !== "backlog" &&
+      !(item.stage === "merged" && item.epic?.partial)
+    )
+      continue;
     if (!item.issue || item.trust !== "trusted" || !isEpicItem(ctx, item)) continue;
     const number = item.issue.number;
     const live = ctx.github.issue(project.id, number);
+    if (item.epic?.partial && live?.state === "closed") {
+      if (!item.epic.report && !item.epic.escalatedAt) {
+        const title = `Closed partial issue #${number} still needs verification`;
+        raiseInbox(ctx, {
+          id: `factory-epic-${item.id}`,
+          projectId: project.id,
+          issue: item.issue,
+          kind: "run_failed",
+          notify: "needs_you",
+          priority: "high",
+          title,
+          body: "Reopen the original issue to record integrated evidence before releasing dependents.",
+        });
+        const partial = item.epic;
+        ctx.store.updateItem(item.id, (i) => ({
+          ...i,
+          epic: { ...partial, noticeId: undefined, escalatedAt: ctx.now().toISOString() },
+          note: title,
+        }));
+      }
+      continue;
+    }
     if (live?.state === "closed") {
       const alert = ctx.inbox.find(`factory-epic-${item.id}`);
       if (alert?.status === "open")
@@ -161,49 +257,27 @@ export async function reconcileEpics(ctx: FactoryContext, project: Project) {
     const id = `factory-epic-${item.id}`;
     const now = ctx.now();
     const same = previous?.request === request && previous.spec === spec;
-    const attempts = same ? previous.attempts : 0;
-    if (request && same && now.getTime() - Date.parse(previous.requestedAt) < 30 * 60_000) continue;
-    if (request && attempts >= 2) {
-      raiseInbox(ctx, {
-        id,
-        projectId: project.id,
-        kind: "run_failed",
-        notify: "needs_you",
-        issue: item.issue,
-        title: `Epic #${number} needs a PM decision`,
-        body:
-          "Two PM requests unanswered. Check planning, blockers and integration evidence: " +
-          request,
-      });
-      continue;
-    }
     const alert = ctx.inbox.find(id);
-    if (alert?.status === "open")
+    if (alert?.status === "open" && !same)
       ctx.inbox.close(alert, "resolved", { note: "Epic status changed" });
-    if (request) {
-      note = `Epic #${number}: PM to ${request}`;
-      factoryNotice(ctx, {
-        id: `${id}-${now.getTime()}`,
-        projectId: project.id,
-        target: "pm",
-        event: "triage_needed",
-        title: note,
-        text: `${note}\n${instructions}`,
-        itemIds: [item.id],
-      });
-    }
-    if (!request && same && item.note === note) continue;
     const epic: Epic = {
       children,
       spec,
       request,
-      attempts: request ? attempts + 1 : 0,
+      attempts: 0,
       requestedAt: now.toISOString(),
+      partial: previous?.partial,
       report: !request && !waiting.length ? previous?.report : undefined,
     };
-    ctx.store.updateItem(item.id, (i) => ({ ...i, stage: "candidate", epic, note }), {
-      actor: "factory",
-      origin: "epic reconciliation",
-    });
+    if (request) {
+      requestPlan(ctx, project, item, epic, same ? previous : undefined, instructions);
+      continue;
+    }
+    if (same && item.note === note) continue;
+    ctx.store.updateItem(
+      item.id,
+      (i) => ({ ...i, stage: epic.partial ? "merged" : "candidate", epic, note }),
+      { actor: "factory", origin: "epic reconciliation" },
+    );
   }
 }

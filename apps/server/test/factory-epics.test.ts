@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { githubIssues } from "../src/db/schema-github";
+import { blockedBy } from "../src/services/factory/backlog";
+import { NoticeStore } from "../src/services/orchestration/notices";
+import { sampleSession } from "./helpers";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
 
 let env: FactoryEnv;
@@ -34,6 +38,20 @@ it("routes an unsplit specification to the PM, retries once and never starts a b
     env.clock.offsetMs += 31 * 60000;
     await tick();
   }
+  expect(notices()).toHaveLength(2);
+  env.restart();
+  env.clock.offsetMs += 6 * 3600_000;
+  await tick();
+  const parent = env.factory.data.items(env.project.id)[0];
+  if (!parent) throw new Error("missing epic");
+  expect(env.inbox.find(`factory-epic-${parent.id}`)).toMatchObject({
+    status: "open",
+    priority: "high",
+    notify: "needs_you",
+  });
+  expect(
+    env.notices.filter((n) => n.target === "orchestrator" && n.title.includes("PM escalation")),
+  ).toHaveLength(1);
   expect(notices()).toHaveLength(2);
   expect(env.factory.data.items(env.project.id)[0]?.builderSessionId).toBeNull();
 });
@@ -82,4 +100,122 @@ it("tracks PM references across ticks and requires current green main plus an in
   await tick();
   expect((await env.factory.recordEpic(id, { number })).report?.sha).toBe(head);
   expect(env.factory.data.items(id, ["candidate"])).toHaveLength(1);
+});
+
+it("947375: preserve #1487 after #1505 and require the existing continuation plus integrated evidence", async () => {
+  const projectId = env.project.id;
+  const issue = (number: number, body: string, labels: string[] = []) => {
+    const live = env.gh.openIssue({
+      projectId,
+      title: `Stage ${number}`,
+      author: "codeden",
+      body,
+      labels,
+    });
+    live.number = number;
+    return live;
+  };
+  const original = issue(1487, "Two deliveries");
+  const follow = issue(1506, "Second delivery", ["factory:hold"]);
+  const successor = issue(1488, "Depends on #1487", ["factory:hold"]);
+  const merged = (n: number, pr: number) =>
+    env.factory.data.createItem({
+      projectId,
+      workKey: `issue:${n}`,
+      source: "issue",
+      title: `Stage ${n}`,
+      summary: "",
+      trust: "trusted",
+      stage: "merged",
+      issue: { number: n, url: original.url, title: "Stage" },
+      pr: {
+        number: pr,
+        state: "merged",
+        title: "Delivery",
+        url: `https://github.com/acme/app/pull/${pr}`,
+      },
+    });
+  const first = merged(1487, 1505);
+  await tick();
+  const current = () => {
+    const row = env.factory.data.item(first.id);
+    if (!row) throw new Error("missing issue");
+    return row;
+  };
+  expect(current()).toMatchObject({
+    stage: "merged",
+    epic: { partial: true, request: "plan", attempts: 1 },
+  });
+  expect(notices()).toHaveLength(1);
+  expect(env.gh.issues).toHaveLength(3);
+  const register = (children: number[]) =>
+    env.factory.recordEpic(projectId, { number: 1487, children });
+  await register([follow.number]);
+  env.restart();
+  await tick();
+  expect(current().note).toContain("#1506");
+  expect(successor.labels).toContain("factory:hold");
+  const blocked = () =>
+    blockedBy({ ...current(), dependsOn: [1487] }, new Map([[1487, current()]]));
+  expect(blocked()).toEqual([1487]);
+  follow.labels = [];
+  follow.state = "closed";
+  merged(1506, 1507);
+  env.gh.main.sha = "a".repeat(40);
+  env.gh.main.checks = "success";
+  await tick();
+  expect(blocked()).toEqual([1487]);
+  expect(current().epic?.request).toContain("integrate");
+  await env.factory.recordEpic(projectId, {
+    number: 1487,
+    report: { url: `${original.url}#issuecomment-123`, sha: env.gh.main.sha },
+  });
+  expect(blocked()).toEqual([]);
+  expect(successor.labels).toContain("factory:hold");
+});
+
+it("retires a queued PM request before retry or escalation, including after restart", async () => {
+  const live = open();
+  env.db.db
+    .insert(githubIssues)
+    .values({ ...live, syncedAt: env.now().toISOString() })
+    .run();
+  const history = new NoticeStore(env.db.db, env.store);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    await tick();
+    const latest = notices().at(-1);
+    if (!latest) throw new Error("missing notice");
+    history.create(latest);
+    expect(history.undelivered("pm", env.project.id).map((n) => n.id)).toEqual([latest.id]);
+    env.clock.offsetMs += 31 * 60000;
+    env.restart();
+  }
+  await tick();
+  expect(history.undelivered("pm", env.project.id)).toHaveLength(0);
+  expect(env.factory.data.items(env.project.id)[0]?.note).toContain("queued");
+});
+
+it("does not spend a request while the resident provider has a known reset", async () => {
+  const pm = {
+    ...sampleSession,
+    role: "pm" as const,
+    status: "idle" as const,
+    projectId: env.project.id,
+  };
+  env.store.append([{ type: "session.created", sessionId: pm.id, payload: { session: pm } }]);
+  const reset = new Date(env.now().getTime() + 42 * 60000).toISOString();
+  env.rateLimits.push({
+    provider: pm.provider,
+    status: "limited",
+    resetsAt: reset,
+    observedAt: env.now().toISOString(),
+  });
+  open();
+  await tick();
+  expect(notices()).toHaveLength(0);
+  expect(env.factory.data.items(env.project.id)[0]?.note).toContain(reset);
+  env.restart();
+  env.clock.offsetMs += 43 * 60000;
+  await tick();
+  expect(notices()).toHaveLength(1);
 });

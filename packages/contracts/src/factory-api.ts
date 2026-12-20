@@ -259,6 +259,12 @@ export const FactoryItem = z.object({
       request: z.string(),
       attempts: z.int().nonnegative(),
       requestedAt: z.string(),
+      /** A merged PR left the originating issue open for scope reconciliation. */
+      partial: z.boolean().optional(),
+      /** Persist the recovery window and latest notice across service restarts. */
+      startedAt: z.string().optional(),
+      noticeId: z.string().optional(),
+      escalatedAt: z.string().optional(),
       report: z.object({ sha: z.string(), url: z.string() }).optional(),
     })
     .optional(),

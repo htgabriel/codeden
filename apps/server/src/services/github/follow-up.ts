@@ -79,7 +79,7 @@ export class PrFollowUp {
     }
   }
 
-  /** Comment on each linked issue that the merged PR resolved it. */
+  /** Comment on each linked issue without inferring resolution from a merge. */
   private async linkBack(session: Session, pr: GithubPr): Promise<void> {
     const repo = this.deps.repoOf(pr.projectId);
     if (!repo) return;
@@ -91,7 +91,7 @@ export class PrFollowUp {
         { client: this.deps.client },
         repo,
         number,
-        `Resolved by #${pr.number}, merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
+        `Related PR #${pr.number} merged${pr.mergedAt ? ` at ${pr.mergedAt}` : ""}.\n\n<sub>CodeDen session ${label}</sub>`,
       );
     }
   }

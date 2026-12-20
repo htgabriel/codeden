@@ -133,18 +133,25 @@ export function deriveGithubNotices(
           },
         });
         break;
-      case "pr.merged":
+      case "pr.merged": {
+        // A session can deliver just part of its issue with a non-closing Refs.
+        const issue = owner?.issue;
+        const check =
+          issue && isFactorySession(owner)
+            ? `Check #${issue.number} against the merged PR and remaining acceptance criteria. Reuse existing issues before recording authorized gaps. Respect holds. `
+            : "";
         out.push({
           wake: ownerWakes ?? false,
           notice: {
             ...common,
             id: `pr.merged:${pr.projectId}:${pr.number}`,
             type: "pr.merged",
-            title: `PR #${pr.number} merged: ${pr.title}`,
+            title: `PR #${pr.number} merged: ${check}${pr.title}`,
             data: { sessionId: pr.sessionId, pr: prRef(pr), linkedIssues: pr.linkedIssues },
           },
         });
         break;
+      }
       case "review.submitted": {
         if (!review) break;
         const trusted = isTrustedReviewEvent(
