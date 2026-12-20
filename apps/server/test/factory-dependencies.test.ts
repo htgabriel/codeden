@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { triageIssue } from "../src/mcp/tools/pm/github";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
 import { factorySteps } from "./support/factory-steps";
 
@@ -175,4 +176,29 @@ it("only returns explicit PM dependency stops after the hold ends; retains cost 
   await tick();
   expect(byIssue(waiting.number)?.stage).toBe("backlog");
   expect(byIssue(manual.number)?.stage).toBe("failed");
+});
+
+it("does not allow triage to override factory hold ownership", () => {
+  const triage = { number: 1, decision: "ready" };
+  expect(
+    triageIssue.input.safeParse({ ...triage, removeLabels: ["bug", " FACTORY:Hold "] }).success,
+  ).toBe(false);
+  expect(triageIssue.input.safeParse({ ...triage, removeLabels: ["bug"] }).success).toBe(true);
+});
+
+it("blocks partial references until the entire list is valid", async () => {
+  env = createFactoryEnv();
+  await enable();
+  const mixed = issue("Add storage", "Depends on #2, #3 / #4.");
+  const missing = issue("Enable filter", "Depends on #2, 3.");
+  const valid = issue("Other work", "Depends on #2, #3 and #4.");
+  await tick();
+  for (const entry of [mixed, missing]) {
+    expect(byIssue(entry.number)?.note).toMatch(/invalid dependency list/);
+    expect(byIssue(entry.number)?.builderSessionId).toBeNull();
+  }
+  expect(byIssue(valid.number)?.dependsOn).toEqual([2, 3, 4]);
+  mixed.body = "Depends on #2, #3, #4.";
+  await tick();
+  expect(byIssue(mixed.number)?.dependsOn).toEqual([2, 3, 4]);
 });

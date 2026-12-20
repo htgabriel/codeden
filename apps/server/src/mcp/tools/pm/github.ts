@@ -1,3 +1,4 @@
+import { FACTORY_HOLD_LABEL } from "@codeden/contracts";
 import { z } from "zod";
 import { defineTool } from "../../define";
 import { inGithubProject } from "../github/available";
@@ -48,7 +49,16 @@ export const triageIssue = defineTool({
     number: z.int().positive(),
     decision: z.enum(["ready", "needs_info", "unsafe", "out_of_scope", "duplicate"]),
     labels: z.array(z.string()).optional(),
-    removeLabels: z.array(z.string()).optional(),
+    removeLabels: z
+      .array(
+        z
+          .string()
+          .refine(
+            (label) => label.trim().toLowerCase() !== FACTORY_HOLD_LABEL,
+            "Use factory_release_issue for holds. Human holds require human release.",
+          ),
+      )
+      .optional(),
     comment: z.string().min(1).max(10_000).optional(),
     close: z.boolean().optional(),
   }),

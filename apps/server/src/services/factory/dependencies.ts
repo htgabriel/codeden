@@ -9,9 +9,13 @@ import { endedByStop } from "./stops";
 export function parseDependencies(body: string): number[] {
   const refs = new Set<number>();
   const declaration =
-    /(?:^|[.!?]\s+)[ \t]*(?:[-*]\s+)?(?:depends on|depende de)\s*:?\s*(#\d+(?:\s*(?:,|and|e)\s*#\d+)*)/gim;
+    /(?:^|[.!?][ \t]+)[ \t]*(?:[-*][ \t]+)?(?:depends on|depende de)\b[ \t]*:?[ \t]*([^.!?\r\n]*)/gim;
   for (const line of body.matchAll(declaration)) {
-    for (const number of line[1]?.match(/\d+/g) ?? []) refs.add(Number(number));
+    const value = line[1]?.trim() ?? "";
+    if (!/^[#\d]/.test(value) && !value.includes("#")) continue;
+    // Reject a partially parsed list as a whole. Zero is invalid and never persisted.
+    if (!/^#\d+(?:\s*(?:,|and|e)\s*#\d+)*(?:\s+integrado e validado)?$/i.test(value)) return [0];
+    for (const n of value.match(/\d+/g) ?? []) refs.add(Number(n));
   }
   return [...refs];
 }
@@ -37,6 +41,7 @@ export function reconcileDependencies(ctx: FactoryContext, project: Project) {
     const issue = ctx.github.issue(project.id, item.issue.number);
     if (issue?.state !== "open") continue;
     const deps = parseDependencies(issue.body ?? "");
+    if (invalidDependencies(deps)) continue;
     if (item.stage === "failed") {
       if (
         !dependencyStop(item) ||
@@ -66,7 +71,6 @@ export function reconcileDependencies(ctx: FactoryContext, project: Project) {
         sessionsArchivedAt: null,
       }));
     }
-    if (invalidDependencies(deps)) continue;
     if (deps.join() !== (item.dependsOn ?? []).join())
       ctx.store.updateItem(item.id, (i) => ({ ...i, dependsOn: deps }));
   }
