@@ -8,11 +8,12 @@ import type {
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import { classifyIssue, TYPE_LABEL } from "./classify";
-import type { FactoryContext } from "./context";
+import { type FactoryContext, factoryNotice } from "./context";
 import { invalidDependencies, parseDependencies, reconcileDependencies } from "./dependencies";
 import { isEpicItem, reconcileEpics } from "./epics";
 import { issueHeld, itemHeld } from "./hold";
 import { slugify } from "./policy";
+import { failureClass } from "./repair-state";
 import { isTrustedAuthor, trustedLogins } from "./trust";
 
 /**
@@ -241,6 +242,22 @@ export async function intakeFailedChecks(
   if (!head) return loop;
   if (head.checks !== "failure" || loop.seenFailedShas.includes(head.sha)) return loop;
   const failing = head.failed.join(", ") || "CI";
+  const diagnosis = await ctx.github
+    .ciDiagnosis?.(project.id, head.sha, head.failed)
+    .catch(() => null);
+  const cause = diagnosis && diagnosis.kind !== "unknown" ? diagnosis.kind : failureClass(failing);
+  if (["credentials", "runner", "billing", "device", "model", "product"].includes(cause)) {
+    factoryNotice(ctx, {
+      id: `factory.external:${project.id}:${head.sha}`,
+      projectId: project.id,
+      target: "pm",
+      event: "failed",
+      title: `Default branch CI needs help: ${cause}`,
+      text: `No code repair started for ${head.sha}. Check ${cause} with the resource owner, reconcile CI in 15 minutes and escalate once if still blocked. Never disclose credentials.`,
+      wake: true,
+    });
+    return { ...loop, seenFailedShas: [...loop.seenFailedShas, head.sha].slice(-20) };
+  }
   const at = ctx.now().toISOString();
   const title = `Fix failing ${failing} on the default branch`.slice(0, 200);
   const criteria = [`${failing} passes on the default branch`];

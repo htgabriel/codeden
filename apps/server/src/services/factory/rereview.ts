@@ -5,6 +5,7 @@ import {
   stoppedRetry,
 } from "@codeden/contracts";
 import { isVerdictRecord, verdictHead } from "./approval";
+import { failedOnlyCi } from "./ci-only";
 import type { FactoryContext } from "./context";
 import type { FactoryPr } from "./github-port";
 import { closeInboxFor } from "./merge";
@@ -95,11 +96,7 @@ export function autoReReview(
   if (!head || pr.mergeable !== "mergeable" || !stoppedOnChecks(item)) return null;
   // A rerun can fix an infrastructure interruption without changing the commit.
   // Do not revive items that also failed review, evidence, security, or another gate.
-  const failed = item.checks.filter((c) => c.state === "fail");
-  const ciOnly =
-    failed.length === 1 &&
-    failed[0]?.name === "ci" &&
-    (!item.review || item.review.verdict === "approve");
+  const ciOnly = failedOnlyCi(item);
   if ((!newerThanVerdict(item, head) && !ciOnly) || item.nudges[`${AUTO}${head}`]) return null;
   if (autoReReviews(item) >= MAX_AUTO_REREVIEWS) return null;
   if (pr.checks === "success" || (pr.checks === "none" && !requireCi)) return "now";

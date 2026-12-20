@@ -21,7 +21,7 @@ export function repairKey(pr: FactoryPr, failed: MergeCheck[], conflictsWith: st
 
 const conditions = [
   [
-    /billing (?:disabled|issue|limit|error)|spending limit|payment required|quota exceeded/i,
+    /billing (?:disabled|unavailable|issue|limit|error)|spending limit|payment required|quota exceeded/i,
     "billing",
   ],
   [

@@ -141,6 +141,22 @@ export const factoryAllowLargeChange = defineTool({
     }),
 });
 
+export const factoryResumeTechnical = defineTool({
+  name: "factory_resume_technical",
+  roles: ["pm"],
+  scope: "project",
+  alwaysLoad: true,
+  isAvailable: inFactoryProject,
+  description:
+    "Resume only a failure streak pause once the triggering PR and default branch pass CI. Does not retry the item or authorize merging.",
+  input: z.object({ itemId: z.string() }),
+  handler: async ({ itemId }, { services, projectId }) =>
+    asTool(async () => {
+      await services.factory.resumeTechnical(projectId, itemId);
+      return { resumed: true };
+    }),
+});
+
 /** `factory_retry_item`: the PM runs a stopped item again (its open PR back to review, or a rebuild). */
 export const factoryRetryItem = defineTool({
   name: "factory_retry_item",
@@ -229,6 +245,7 @@ export const factoryTools: AnyServerTool[] = [
   factoryAdmitIssue,
   factorySetType,
   factoryAllowLargeChange,
+  factoryResumeTechnical,
   factoryRetryItem,
   factoryHoldIssue,
   factoryReleaseIssue,

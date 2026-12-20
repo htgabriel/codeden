@@ -653,6 +653,7 @@ export const FactoryLoop = z.object({
   projectId: Id,
   state: FactoryLoopState,
   pausedReason: z.string().nullable(),
+  technicalPauseItem: z.string().optional(),
   consecutiveFailures: z.int().nonnegative(),
   /** Local day (`YYYY-MM-DD`) the counters below belong to. */
   day: z.string(),

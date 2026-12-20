@@ -57,6 +57,7 @@ import type { SessionService } from "../sessions/session-service";
 import { flagAllowList, isAllowListNotice } from "./allow-lists";
 import { ProviderAvailability, type ProviderRunnable } from "./availability";
 import { budgetPaused, resetBudget } from "./budget-reset";
+import { failedOnlyCi } from "./ci-only";
 import { SessionArchiver } from "./cleanup";
 import type { FactoryContext } from "./context";
 import { assertCanEnter, haltProject } from "./controls";
@@ -67,7 +68,7 @@ import { type EpicUpdate, recordEpic } from "./epics";
 import { fileFollowUp } from "./follow-ups";
 import { dismissFollowUp } from "./follow-ups-held";
 import type { FactoryGithub } from "./github-port";
-import { holdIssue, releaseIssue } from "./hold";
+import { holdIssue, itemHeld, releaseIssue } from "./hold";
 import { itemCosts } from "./item-cost";
 import { allowLargeChange } from "./large-change";
 import { pendingCiRecheck, settleLegacyCiNotices } from "./legacy-ci";
@@ -485,6 +486,60 @@ export class FactoryService {
       } else if (!p.killSwitch && this.data.loop(p.id)) this.resumeAfterKill(p.id);
     }
     return { on, stoppedSessions, draining: false, inFlight: 0 };
+  }
+
+  async resumeTechnical(projectId: string, itemId: string) {
+    await this.serialize(projectId, "PM technical resume", async () => {
+      const check = () => {
+        const loop = this.data.loop(projectId);
+        const item = this.data.item(itemId);
+        if (
+          loop?.state !== "paused" ||
+          loop.technicalPauseItem !== itemId ||
+          loop.pausedReason !==
+            `${loop.consecutiveFailures} failed merge checks or reverts in a row` ||
+          loop.drain ||
+          this.ctx.projects.get(projectId).killSwitch ||
+          this.ctx.settings.get().factory.killSwitch ||
+          item?.projectId !== projectId ||
+          !item.pr ||
+          item.stop ||
+          item.source === "revert" ||
+          item.stage !== "failed" ||
+          item.failureKind !== "checks" ||
+          !failedOnlyCi(item) ||
+          itemHeld(this.ctx, item) ||
+          this.data
+            .items(projectId)
+            .some((i) => i.source === "revert" && !["merged", "rejected"].includes(i.stage))
+        )
+          throw conflict("Not a recoverable CI pause");
+        return { loop, number: item.pr.number };
+      };
+      const { number } = check();
+      const pr = await this.ctx.github.prDetails(projectId, number);
+      if (
+        !pr.headSha ||
+        pr.ref.state !== "open" ||
+        pr.checks !== "success" ||
+        (await this.ctx.github.mainHead(projectId)).checks !== "success"
+      )
+        throw conflict("Require successful PR and default branch CI");
+      const { loop } = check();
+      this.data.saveLoop({
+        ...loop,
+        state: "idle",
+        pausedReason: null,
+        technicalPauseItem: undefined,
+        consecutiveFailures: 0,
+      });
+      const paused = this.deps.inbox.find(`inbox:factory-paused:${projectId}`);
+      if (paused?.status === "open")
+        this.deps.inbox.close(paused, "resolved", {
+          note: `PM resumed after green main and PR #${number} at ${pr.headSha}`,
+        });
+    });
+    this.soon(projectId);
   }
 
   /**

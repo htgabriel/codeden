@@ -17,6 +17,7 @@ import type { NoticeDraft } from "../orchestration/notices";
 import type { ProjectService } from "../projects/project-service";
 import type { SessionRepo } from "../sessions/repo";
 import type { RateLimitReading } from "./availability";
+import { failedOnlyCi } from "./ci-only";
 import type { FactoryGithub } from "./github-port";
 import type { LedgerTurn } from "./item-cost";
 import type { MainCiReads } from "./main-ci";
@@ -217,7 +218,22 @@ export function pauseLoop(
 ): FactoryLoop {
   if (loop.state === "paused" && loop.pausedReason === reason) return loop;
   ctx.log?.(`factory: pausing ${loop.projectId}: ${reason}`);
-  const next = { ...loop, state: "paused" as const, pausedReason: reason };
+  const culprit = opts.items?.[0];
+  if (
+    loop.state === "paused" &&
+    culprit &&
+    reason.endsWith("failed merge checks or reverts in a row")
+  )
+    return loop;
+  const technicalPauseItem =
+    culprit &&
+    culprit.source !== "revert" &&
+    culprit.pr &&
+    failedOnlyCi(culprit) &&
+    reason === `${loop.consecutiveFailures} failed merge checks or reverts in a row`
+      ? culprit.id
+      : undefined;
+  const next = { ...loop, state: "paused" as const, pausedReason: reason, technicalPauseItem };
   if (opts.inbox) {
     raiseInbox(ctx, {
       id: `inbox:factory-paused:${loop.projectId}`,
@@ -234,9 +250,11 @@ export function pauseLoop(
       target: "pm",
       event: "paused",
       title: "Factory loop paused",
-      text: `${reason}. No new work starts until the user resumes the loop.`,
+      text: technicalPauseItem
+        ? `${reason}. Inspect main and PR. After both are green use factory_resume_technical with itemId ${technicalPauseItem}. Otherwise escalate the blocker once.`
+        : `${reason}. No new work starts until the user resumes the loop.`,
       itemIds: opts.items?.map((i) => i.id),
-      wake: false,
+      wake: Boolean(technicalPauseItem),
     });
   }
   return next;

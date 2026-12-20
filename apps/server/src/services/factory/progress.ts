@@ -81,6 +81,19 @@ export async function advanceBuilding(
       ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
     return loop;
   }
+  // A nudge cancels AutoRetry. Leave a full tick after its reset margin,
+  // including on restart where only the durable failed turn remains.
+  if (s.status === "idle") {
+    const cause = providerFailure(ctx.repo, ctx.inbox, s);
+    if (cause?.until && Date.parse(cause.until) + 120_000 > ctx.now().getTime()) {
+      const note = `Waiting for ${s.provider} usage reset at ${cause.until} (automatic retry)`;
+      if (item.note !== note) {
+        ctx.sessions.providerFailed(s.provider, cause);
+        ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
+      }
+      return loop;
+    }
+  }
   const repair = await retryLostCiRepair(ctx, project, loop, item, s);
   if (repair) return repair;
   const fixAt = item.attempts > 0 ? item.nudges[`fix_${item.attempts}`] : undefined;

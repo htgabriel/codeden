@@ -9,7 +9,9 @@ import { errorMessage } from "../errors";
 import { isTransientRunnerError, isTurnRunningError } from "../sessions/outbox-holds";
 import { CI_KICK_NUDGE } from "./ci-kick";
 import { letGoReviewer } from "./cleanup";
-import type { FactoryContext } from "./context";
+import { type FactoryContext, factoryNotice } from "./context";
+import { itemHeld } from "./hold";
+import { overItemBudget } from "./item-budget";
 import { legacyCiWait } from "./legacy-ci";
 import { closeInboxFor } from "./merge";
 import { continuePrompt } from "./prompts-integration";
@@ -20,7 +22,7 @@ import { isReReviewRecord } from "./rereview";
 import { CLEAN_REVIEW } from "./review-environment";
 import { isBusy, neverRanTurn } from "./sessions";
 import { claimSlot } from "./slots";
-import { builderOpenPr, isEarlyPrRecord } from "./spec-early-pr";
+import { builderOpenPr, isEarlyPrRecord, unlinkedBuilderPr } from "./spec-early-pr";
 import { ownsTurnRaceFailure } from "./turn-race";
 
 /**
@@ -137,6 +139,54 @@ export async function recoverInfraFailures(
       if (!opts.resume && !loop.drain && openPr(ctx, project, item)?.state === "open")
         recheckLegacyCi(ctx, item);
       continue;
+    }
+    // A builder can publish after its no-PR timeout. Never rebuild, mark ready,
+    // reset budget or wake a held issue on the strength of that event.
+    if (
+      !opts.resume &&
+      !loop.drain &&
+      item.source === "issue" &&
+      item.trust === "trusted" &&
+      !item.stop &&
+      !item.pr &&
+      item.failureKind === "checks" &&
+      item.reason === "The builder finished without a pull request (no pull request)" &&
+      !itemHeld(ctx, item) &&
+      !overItemBudget(ctx, project, item)
+    ) {
+      const late = unlinkedBuilderPr(ctx, item);
+      const ref = late && ctx.github.prRef(project.id, late.number);
+      if (ref?.state === "draft") {
+        const note = `Late draft #${ref.number}; waiting for the builder to complete QA and mark ready`;
+        if (item.note !== note) {
+          ctx.store.updateItem(item.id, (i) => ({ ...i, note }));
+          factoryNotice(ctx, {
+            id: `factory.late-draft:${item.id}:${ref.number}`,
+            projectId: project.id,
+            target: "pm",
+            event: "stopped",
+            title: note,
+            text: "Preserve the draft. Check missing evidence and assign its owner. No duplicate PR or approval.",
+            itemIds: [item.id],
+            wake: false,
+          });
+        }
+      } else if (ref?.state === "open") {
+        const at = ctx.now().toISOString();
+        ctx.store.updateItem(item.id, (i) => ({
+          ...i,
+          pr: ref,
+          stage: "verifying",
+          reason: null,
+          failureKind: null,
+          finishedAt: null,
+          sessionsArchivedAt: null,
+          review: null,
+          agentReview: null,
+          note: "Late PR found; verifying from scratch",
+          nudges: { ...i.nudges, verifying: at },
+        }));
+      }
     }
     if (!recoverable(item)) continue;
     // A builder that lost a message race to its own turn is told to carry on by `turn-race.ts`.
