@@ -451,6 +451,7 @@ export class OrchestrationService {
         const derived = [
           ...deriveNotices(events, {
             session,
+            recordedResult: (id, turn, seq) => this.notices.recordedResult(id, turn, seq),
             finalMessage: (sessionId, turnId) =>
               finalAssistantMessage(this.deps.db, sessionId, turnId),
             turnKind: (sessionId, turnId) => this.deps.repo.turn(sessionId, turnId)?.kind,

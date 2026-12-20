@@ -1,3 +1,4 @@
+import type { Project } from "@codeden/contracts";
 import {
   FACTORY_HOLD_LABEL,
   type FactoryHeldIssue,
@@ -12,7 +13,9 @@ import {
   isFactoryMode,
 } from "@codeden/contracts";
 import { conflict, errorMessage, notFound } from "../errors";
-import type { FactoryContext } from "./context";
+import { type FactoryContext, factoryNotice, raiseInbox } from "./context";
+import { diagnose } from "./epic-recovery";
+import { dependencyStop } from "./stops";
 import { ACTIVE_STAGES, WAITING_STAGES } from "./store";
 
 /**
@@ -114,12 +117,23 @@ export async function holdIssue(
       .holds.some((h) => h.issueNumber === issue.number && h.by === "pm")
   )
     throw conflict("Only a person can replace this hold", "human_hold");
-  await ctx.github.labelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
+  if (!issueHeld(issue)) await ctx.github.labelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
+  const previous = issueHeld(issue)
+    ? ctx.store
+        .loopOrNew(projectId, ctx.now())
+        .holds.find((h) => h.issueNumber === issue.number && h.by === "pm")
+    : undefined;
   const record: FactoryHold = {
+    ...(by === "pm"
+      ? {
+          condition: req.condition ?? previous?.condition,
+          review: previous?.review ?? schedule(ctx.now()),
+        }
+      : {}),
     issueNumber: issue.number,
     reason: req.reason ?? null,
     by,
-    at: ctx.now().toISOString(),
+    at: by === "pm" && previous ? previous.at : ctx.now().toISOString(),
   };
   const loop = ctx.store.loopOrNew(projectId, ctx.now());
   const others = loop.holds.filter((h) => h.issueNumber !== issue.number);
@@ -168,6 +182,8 @@ export async function releaseIssue(
   }
   if (by === "pm" && !loop.holds.some((h) => h.issueNumber === issue.number && h.by === "pm"))
     throw conflict("Only a person can release this hold", "human_hold");
+  if (by === "pm" && item?.stop && !dependencyStop(item))
+    throw conflict("Deliberate stop requires human review", "human_hold");
   if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   if (recorded) {
     ctx.store.saveLoop(
@@ -261,4 +277,82 @@ async function comment(
   await ctx.github
     .comment(projectId, number, `**CodeDen software factory**: ${what}: ${reason}`)
     .catch((error: unknown) => ctx.log?.(`factory: comment on #${number}: ${errorMessage(error)}`));
+}
+
+const interval = 30 * 60_000;
+function schedule(now: Date, delay = interval) {
+  return {
+    startedAt: now.toISOString(),
+    nextAt: new Date(now.getTime() + delay).toISOString(),
+    attempts: 0,
+  };
+}
+
+// The loop only asks. Label changes always require a PM decision with current evidence.
+export function reviewHolds(ctx: FactoryContext, project: Project, loop: FactoryLoop): FactoryLoop {
+  const now = ctx.now();
+  const stamp = now.toISOString();
+  let legacy = 0;
+  const holds = loop.holds.map((h): FactoryHold => {
+    if (h.by !== "pm" || h.review?.escalatedAt) return h;
+    const item = itemOf(ctx, project.id, h.issueNumber);
+    // A deliberate stop has a recorded owner and decision. Only explicit dependency stops resume.
+    if (item?.stop && !dependencyStop(item)) return h;
+    const r = h.review;
+    if (!r) return { ...h, review: schedule(now, interval + (legacy++ % 10) * 60_000) };
+    if (Date.parse(r.nextAt) > now.getTime()) return h;
+    const issue = ctx.github.issue(project.id, h.issueNumber);
+    if (!issueHeld(issue) || !issue) return h;
+    const status = diagnose(ctx, project, r);
+    const id = `factory-hold-review-${project.id}-${h.issueNumber}-${h.at}`;
+    const title = `Review PM hold #${h.issueNumber}`;
+    const reason = `${h.reason ?? "reason undocumented"}. Exit: ${h.condition ?? "verify original reason against current scope"}.`;
+    if (
+      r.attempts >= 2 ||
+      status.terminal ||
+      now.getTime() - Date.parse(r.startedAt) >= 4 * interval
+    ) {
+      const body = `${reason} PM review unresolved after ${r.attempts} requests (${status.receipt}, ${status.reason}). Inspect current evidence and assign the next action. Hold preserved.`;
+      raiseInbox(ctx, {
+        id,
+        projectId: project.id,
+        issue: { number: issue.number, url: issue.url, title: issue.title },
+        kind: "run_failed",
+        notify: "needs_you",
+        priority: "high",
+        title,
+        body,
+      });
+      factoryNotice(ctx, {
+        id: `escalate-${id}`,
+        target: "orchestrator",
+        projectId: project.id,
+        event: "escalated",
+        title,
+        text: body,
+        wake: !status.terminal,
+      });
+      return { ...h, review: { ...r, noticeId: undefined, escalatedAt: stamp } };
+    }
+    if (status.wait) return h;
+    const noticeId = `${id}-${r.attempts + 1}`;
+    factoryNotice(ctx, {
+      id: noticeId,
+      projectId: project.id,
+      target: "pm",
+      event: "triage_needed",
+      title,
+      text: `${title} from ${h.at}. Historical reason only: ${reason} Inspect with factory_release_issue before deciding. Reconcile latest evidence, stage documents, approvals and dependencies. Release only your own resolved technical hold. Protect deliberate stops, human and external holds. Record decision and route remaining work. Do not poll.`,
+    });
+    return {
+      ...h,
+      review: {
+        ...r,
+        attempts: r.attempts + 1,
+        noticeId,
+        nextAt: new Date(now.getTime() + interval).toISOString(),
+      },
+    };
+  });
+  return ctx.store.saveLoop({ ...loop, holds });
 }

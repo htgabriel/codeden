@@ -70,6 +70,7 @@ export type SendQueuedNowResponse = z.infer<typeof SendQueuedNowResponse>;
 
 /** Structured result an agent reports with the `finish` tool (§8.3). */
 export const SessionResult = z.object({
+  turnId: Id.optional(),
   outcome: z.enum(["success", "partial", "failed", "blocked"]),
   summary: z.string().min(1),
   /** Files the agent changed, when it reports them. */

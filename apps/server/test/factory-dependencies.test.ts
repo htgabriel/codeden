@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { triageIssue } from "../src/mcp/tools/pm/github";
+import { createIssue, triageIssue } from "../src/mcp/tools/pm/github";
 import { GithubFactoryPort } from "../src/services/factory/github-port";
 import type { GithubService } from "../src/services/github/github-service";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
@@ -171,11 +171,29 @@ it("only returns explicit PM dependency stops after the hold ends; retains cost 
       reason:
         by === "pm" ? "Stopped by the PM: Depends on #999" : "Stopped by you: Depends on #999",
     }));
-    current.labels.push("factory:hold");
+    await env.factory.hold(
+      env.project.id,
+      { issueNumber: current.number, reason: "Depends on #999", condition: "Core integrated" },
+      "pm",
+    );
   }
   await tick();
   expect(byIssue(waiting.number)?.stage).toBe("failed");
-  waiting.labels = manual.labels = [];
+  env.restart();
+  env.clock.offsetMs += 31 * 60_000;
+  await tick();
+  expect(
+    env.notices.filter((n) => n.id.startsWith("factory-hold-review-")).map((n) => n.title),
+  ).toEqual([`Review PM hold #${waiting.number}`]);
+  await expect(
+    env.factory.release(env.project.id, { issueNumber: manual.number }, "pm"),
+  ).rejects.toThrow(/human/);
+  await env.factory.release(
+    env.project.id,
+    { issueNumber: waiting.number, reason: "Core integrated" },
+    "pm",
+  );
+  expect(manual.labels).toContain("factory:hold");
   await tick();
   expect(byIssue(waiting.number)?.stage).toBe("backlog");
   expect(byIssue(manual.number)?.stage).toBe("failed");
@@ -183,6 +201,9 @@ it("only returns explicit PM dependency stops after the hold ends; retains cost 
 
 it("does not allow triage to override factory hold ownership", () => {
   const triage = { number: 1, decision: "ready" };
+  const labels = [" FACTORY:Hold "];
+  expect(createIssue.input.safeParse({ title: "test", body: "test", labels }).success).toBe(false);
+  expect(triageIssue.input.safeParse({ ...triage, labels }).success).toBe(false);
   expect(
     triageIssue.input.safeParse({ ...triage, removeLabels: ["bug", " FACTORY:Hold "] }).success,
   ).toBe(false);

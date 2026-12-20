@@ -32,6 +32,16 @@ export const FactoryHold = z.object({
   /** Why it is held ("waiting on #412"); null when none was given. */
   reason: z.string().max(FACTORY_HOLD_REASON_MAX).nullable(),
   by: FactoryHoldBy,
+  condition: z.string().trim().min(1).max(500).optional(),
+  review: z
+    .object({
+      startedAt: Timestamp,
+      nextAt: Timestamp,
+      attempts: z.int().min(0).max(2),
+      noticeId: z.string().optional(),
+      escalatedAt: Timestamp.optional(),
+    })
+    .optional(),
   at: Timestamp,
 });
 export type FactoryHold = z.infer<typeof FactoryHold>;
@@ -50,6 +60,7 @@ const reason = z
 export const FactoryHoldRequest = z.object({
   issueNumber: z.int().positive().describe("The GitHub issue to hold"),
   reason,
+  condition: FactoryHold.shape.condition,
 });
 export type FactoryHoldRequest = z.infer<typeof FactoryHoldRequest>;
 

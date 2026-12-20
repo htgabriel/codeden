@@ -16,7 +16,7 @@ import { dependencyProblem } from "./dependencies";
 import { advanceDrain } from "./drain";
 import { isEpicItem } from "./epics";
 import { fileDueFollowUps } from "./follow-ups";
-import { itemHeld, settleHolds } from "./hold";
+import { itemHeld, reviewHolds, settleHolds } from "./hold";
 import { advanceInFlight } from "./in-flight";
 import { classifyPending, intakeFailedChecks, intakeIssues } from "./intake";
 import { enforceItemBudgets } from "./item-budget";
@@ -163,6 +163,7 @@ export async function runTick(
   // rebuild). The slot order (`slots.ts`) is the same; nothing else is in it.
   const drained = loop.drain ? new Set(loop.drain.itemIds) : undefined;
   if (!drained) {
+    loop = reviewHolds(ctx, project, loop);
     loop = await intakeIssues(ctx, project, loop);
     loop = await intakeFailedChecks(ctx, project, loop);
     await classifyPending(ctx, project);

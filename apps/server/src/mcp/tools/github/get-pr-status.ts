@@ -21,9 +21,11 @@ export const getPrStatusTool = defineTool({
       url: pr.url,
       title: pr.title,
       state: pr.state,
+      headSha: pr.headSha,
       headBranch: pr.headBranch,
       baseBranch: pr.baseBranch,
       checks: {
+        individual: pr.checks.checks,
         state: pr.checks.state,
         passed: pr.checks.passed,
         failed: pr.checks.failed,

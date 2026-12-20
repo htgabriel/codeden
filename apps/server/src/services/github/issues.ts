@@ -130,15 +130,17 @@ export async function getIssueDetails(
   number: number,
 ): Promise<GithubIssueDetails> {
   const raw = await readIssue(deps, repo, number);
+  if ("pull_request" in raw && raw.pull_request)
+    throw new Error("Expected issue, received pull request");
   const issue = await project(deps, projectId, repo, raw);
   const comments = await deps.client.run(async (octokit) => {
-    const res = await octokit.rest.issues.listComments({
+    const res = await octokit.paginate(octokit.rest.issues.listComments, {
       owner: repo.owner,
       repo: repo.repo,
       issue_number: number,
       per_page: 100,
     });
-    return res.data.slice(-20);
+    return res.slice(-20);
   });
   const recentComments: GithubIssueComment[] = comments.map((c) => ({
     id: c.id,

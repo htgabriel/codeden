@@ -152,7 +152,7 @@ function progress(src: HandoffSource): string {
     parts.push(`Its last reply:\n\n${quote(clip(src.lastReply.trim(), PROGRESS_MAX))}`);
   } else parts.push("It didn't reply yet.");
   const result = src.session.result;
-  if (result) {
+  if (result?.turnId) {
     parts.push(
       `Its recorded result: **${result.outcome}**. ${clip(oneLine(result.summary), RESULT_MAX)}`,
     );

@@ -11,7 +11,11 @@ const interval = 30 * 60_000;
 const deadline = 4 * interval;
 
 // A delivery is not a plan. Only factory_epic can discharge this responsibility.
-function diagnose(ctx: FactoryContext, project: Project, prior: Epic | undefined) {
+export function diagnose(
+  ctx: FactoryContext,
+  project: Project,
+  prior: { noticeId?: string } | undefined,
+) {
   const now = ctx.now();
   const pm = findRoleSession(ctx.db, "pm", project.id);
   const delivery = prior?.noticeId

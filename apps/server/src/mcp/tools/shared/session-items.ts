@@ -21,7 +21,7 @@ export function questionItem(
 }
 
 /** The latest non-empty assistant message on a session's root thread. */
-export function lastAssistantMessage(db: Db, session: Session): string | null {
+export function lastAssistantMessage(db: Db, session: Session, turnId?: string): string | null {
   if (!session.rootThreadId) return null;
   const rows = db
     .select()
@@ -31,6 +31,7 @@ export function lastAssistantMessage(db: Db, session: Session): string | null {
         eq(items.sessionId, session.id),
         eq(items.threadId, session.rootThreadId),
         eq(items.kind, "assistant_message"),
+        turnId ? eq(items.turnId, turnId) : undefined,
       ),
     )
     .orderBy(desc(items.position))

@@ -12,6 +12,7 @@ import {
 } from "@codeden/contracts";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../../db/client";
+import { events } from "../../db/schema-core";
 import { notices } from "../../db/schema-orchestration";
 import type { EventStore } from "../../events/store";
 import type { SessionRepo } from "../sessions/repo";
@@ -33,6 +34,7 @@ export interface DerivedNotice {
 /** What `deriveNotices` needs to look up while reading events. */
 export interface NoticeLookup {
   session(id: string): Session | undefined;
+  recordedResult?(sessionId: string, turnId: string, seq: number): Session["result"];
   /** Text of the final assistant message of a turn. */
   finalMessage(sessionId: string, turnId: string): string | null;
   /** What a turn was for (`Turn.kind`): a compaction finishes no work. Absent: work. */
@@ -113,7 +115,12 @@ export function deriveNotices(events: RawEventEnvelope[], lookup: NoticeLookup):
       if (!s || s.rootThreadId !== event.threadId) continue;
       // A compaction ("Compact now", between scout rounds) is no news: no notice, no wake.
       if (lookup.turnKind?.(s.id, event.turnId) === "compact") continue;
-      const final = lookup.finalMessage(s.id, event.turnId);
+      const candidate =
+        s.result?.turnId === event.turnId
+          ? s.result
+          : lookup.recordedResult?.(s.id, event.turnId, e.seq);
+      const result = candidate?.turnId && candidate.turnId === event.turnId ? candidate : null;
+      const final = lookup.finalMessage(s.id, event.turnId)?.trim();
       const finished: NoticeDraft = {
         id: `session.finished:${s.id}:${event.turnId}`,
         type: "session.finished",
@@ -123,14 +130,14 @@ export function deriveNotices(events: RawEventEnvelope[], lookup: NoticeLookup):
         title: `Finished: ${s.title ?? s.purpose}`,
         data: {
           ...workRef(s),
-          summary: s.result?.summary ?? (final ? clipKeepingEnd(final) : null),
-          outcome: s.result?.outcome ?? null,
+          summary: result?.summary ?? (final ? clipKeepingEnd(final) : null),
+          outcome: result?.outcome ?? null,
         },
       };
       out.push({ wake: wakesPm(s), notice: finished });
       // Once per `finish` call: a turn without a result is the PM's business only.
-      if (reportsToOrchestrator(s) && s.result) {
-        out.push(forOrchestrator(finished, `session.finished:orchestrator:${s.id}:${s.result.at}`));
+      if (reportsToOrchestrator(s) && result) {
+        out.push(forOrchestrator(finished, `session.finished:orchestrator:${s.id}:${result.at}`));
       }
     } else if (e.type === "inbox.created" || e.type === "inbox.updated") {
       const { item } = e.payload as { item: InboxItem };
@@ -225,6 +232,25 @@ export class NoticeStore {
     private readonly store: EventStore,
   ) {}
 
+  // Delivery is deferred. A later turn may already have cleared the session projection.
+  recordedResult(sessionId: string, turnId: string, seq: number) {
+    const row = this.db
+      .select({ payload: events.payload })
+      .from(events)
+      .where(
+        and(
+          eq(events.sessionId, sessionId),
+          eq(events.type, "session.updated"),
+          lte(events.seq, seq),
+          sql`json_extract(${events.payload},'$.session.result.turnId')=${turnId}`,
+        ),
+      )
+      .orderBy(desc(events.seq))
+      .limit(1)
+      .get();
+    return (row?.payload as { session: Session } | undefined)?.session.result;
+  }
+
   /** Store a notice unless one with the same id exists. Returns the stored notice, if new. */
   create(draft: NoticeDraft): Notice | undefined {
     if (this.db.select({ id: notices.id }).from(notices).where(eq(notices.id, draft.id)).get()) {
@@ -260,6 +286,14 @@ export class NoticeStore {
       .where(
         and(
           eq(notices.target, target),
+          sql`(${notices.id} not like 'factory-hold-review-%' or exists (
+            select 1 from factory_loops l, json_each(l.loop,'$.holds') h
+            join github_issues g on g.project_id=l.project_id and g.number=json_extract(h.value,'$.issueNumber')
+            where json_extract(h.value,'$.review.noticeId')=${notices.id}
+              and json_extract(h.value,'$.by')='pm' and g.state='open'
+              and exists(select 1 from json_each(g.labels) where value='factory:hold')
+              and julianday(json_extract(h.value,'$.review.nextAt')) > julianday(${new Date().toISOString()})
+          ))`,
           // Only the current assignment can be delivered, including on startup.
           // A superseded attempt must never ride along with the next PM message.
           sql`(${notices.id} not like 'factory-epic-%' or exists (

@@ -21,7 +21,8 @@ export const getSession = defineTool({
   input: z.object({ sessionId: z.string().min(1) }),
   handler: async ({ sessionId }, { services, projectId }) => {
     const session = agentSessionOf(services, sessionId, projectId);
-    const last = lastAssistantMessage(services.db, session);
+    const turnId = services.sessionRepo.rootTurnIds(session).at(-1);
+    const last = turnId ? lastAssistantMessage(services.db, session, turnId) : null;
     const waitingOn = services.inbox
       .list({ sessionId: session.id })
       .filter((i) => i.kind === "question" || i.kind === "approval")
@@ -46,6 +47,8 @@ export const getSession = defineTool({
       });
     return {
       session: compactSession(session),
+      turnId,
+      lastTurnAt: turnId ? services.sessionRepo.turn(session.id, turnId)?.completedAt : null,
       lastMessage:
         last && last.length > MESSAGE_LIMIT ? `…${last.slice(-MESSAGE_LIMIT)}` : (last ?? null),
       waitingOn,

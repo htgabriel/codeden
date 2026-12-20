@@ -706,6 +706,23 @@ export class FactoryService {
    * Hold an open issue out of the loop (`hold.ts`): the hold label goes on it and the reason is
    * recorded with the loop, so it runs after the ticks already queued.
    */
+  async decideHold(
+    projectId: string,
+    request: FactoryHoldRequest,
+    release: boolean,
+    inspect: () => Promise<unknown | null>,
+  ) {
+    const result = await this.serialize(projectId, "PM hold review", async () => {
+      const pending = await inspect();
+      if (pending !== null) return pending;
+      return release
+        ? releaseIssue(this.ctx, projectId, request, "pm")
+        : holdIssue(this.ctx, projectId, request, "pm");
+    });
+    this.soon(projectId);
+    return result;
+  }
+
   async hold(
     projectId: string,
     req: FactoryHoldRequest,
