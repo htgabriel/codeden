@@ -313,3 +313,13 @@ it("only accepts a matching successful replacement for a skipped quality gate on
   expect(await checks(15368)).toBe("success");
   expect(await checks(999)).toBe("pending");
 });
+
+it("keeps main pending when a preview or an older gate succeeded before the skip", async () => {
+  for (const name of ["Preview", "Quality gates"]) {
+    const head = await mainPort([
+      [name, "success"],
+      ["Quality gates", "skipped"],
+    ]).mainHead("p");
+    expect(head.checks).toBe("pending");
+  }
+});

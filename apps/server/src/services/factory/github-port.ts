@@ -727,6 +727,7 @@ export class GithubFactoryPort implements FactoryGithub {
               (other) =>
                 other.name === run.name &&
                 other.app?.id === run.app?.id &&
+                other.id > run.id &&
                 other.status === "completed" &&
                 other.conclusion === "success",
             ),
