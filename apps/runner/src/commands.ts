@@ -279,7 +279,7 @@ export async function executeCommand(core: RunnerCore, command: RunnerCommand): 
       return { ref: cp.ref, commit: cp.commit };
     }
     case "git.verifyReport":
-      return verifyReport(command.cwd, command.base, command.body);
+      return verifyReport(command.cwd, command.base, command.body, command.title);
     case "git.status":
       return gitOps.status(command.cwd);
     case "git.unpushed":

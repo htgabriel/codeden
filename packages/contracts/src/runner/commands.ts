@@ -330,16 +330,17 @@ export const RunnerCommand = z.discriminatedUnion("name", [
     index: z.int().nonnegative(),
   }),
   z.object({ name: z.literal("git.status"), cwd: z.string() }),
-  /**
-   * What exists only in this clone (`UnpushedWork`): uncommitted changes, commits no remote has
-   * and stashes. Asked before a container's clone is deleted (#337).
-   */
   z.object({
     name: z.literal("git.verifyReport"),
     cwd: z.string(),
     base: z.string().regex(/^[0-9a-f]{40}$/),
+    title: z.string().max(1024),
     body: z.string().max(65536),
   }),
+  /**
+   * What exists only in this clone (`UnpushedWork`): uncommitted changes, commits no remote has
+   * and stashes. Asked before a container's clone is deleted (#337).
+   */
   z.object({ name: z.literal("git.unpushed"), cwd: z.string() }),
   /** Unified diff `fromRef..toRef`; without `toRef`, against the working tree incl. untracked files. */
   z.object({

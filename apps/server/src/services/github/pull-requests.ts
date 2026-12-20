@@ -167,6 +167,7 @@ export async function createPullRequest(
       await runner.request(
         {
           name: "git.verifyReport",
+          title: input.title,
           cwd,
           base: verificationBase,
           body: pullRequestBody(
