@@ -1,5 +1,6 @@
 import type { FactoryItem, FactoryLoop, Project } from "@codeden/contracts";
 import { type FactoryContext, raiseInbox } from "./context";
+import { dependencyProblem } from "./dependencies";
 import { itemHeld } from "./hold";
 import { legacyCiWait } from "./legacy-ci";
 import { busySlots } from "./slots";
@@ -17,8 +18,8 @@ export function issueIndex(ctx: FactoryContext, projectId: string) {
 
 export function blockedBy(item: FactoryItem, index: Map<number, FactoryItem>) {
   return (item.dependsOn ?? []).filter((n) => {
-    const stage = index.get(n)?.stage;
-    return stage !== "watching" && stage !== "merged";
+    const prior = index.get(n);
+    return prior?.source === "revert" || prior?.stage !== "merged";
   });
 }
 
@@ -72,6 +73,19 @@ export function diagnoseStall(
   );
   const waiting = items.filter((i) => i.stage === "backlog" && !itemHeld(ctx, i));
   const index = issueIndex(ctx, project.id);
+  for (const i of waiting) {
+    const problem = dependencyProblem(ctx, i, index);
+    if (problem)
+      return {
+        reason:
+          "PM: check #" +
+          i.issue?.number +
+          " — " +
+          problem +
+          ". Correct the issue dependency declaration.",
+        notify: true,
+      };
+  }
   const blocked = waiting.map((i) => blockedBy(i, index));
   const shared = blocked[0]?.find((n) => blocked.every((b) => b.includes(n)));
   const root = shared ? index.get(shared) : undefined;

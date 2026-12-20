@@ -106,6 +106,14 @@ export async function holdIssue(
   if (issue.state !== "open") {
     throw conflict(`Issue #${issue.number} is closed: there is nothing to hold`, "issue_closed");
   }
+  if (
+    by === "pm" &&
+    issueHeld(issue) &&
+    !ctx.store
+      .loopOrNew(projectId, ctx.now())
+      .holds.some((h) => h.issueNumber === issue.number && h.by === "pm")
+  )
+    throw conflict("Only a person can replace this hold", "human_hold");
   await ctx.github.labelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   const record: FactoryHold = {
     issueNumber: issue.number,
@@ -155,6 +163,8 @@ export async function releaseIssue(
   if (!labelled && !recorded) {
     return { ...result, stage: item?.stage ?? null, message: `#${issue.number} wasn't held.` };
   }
+  if (by === "pm" && !loop.holds.some((h) => h.issueNumber === issue.number && h.by === "pm"))
+    throw conflict("Only a person can release this hold", "human_hold");
   if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   if (recorded) {
     ctx.store.saveLoop({

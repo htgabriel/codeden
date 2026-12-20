@@ -41,6 +41,8 @@ it("files future work now, starts independent issues and unblocks the next build
   review(first.itemId);
   await tick();
   expect(env.gh.merges).toHaveLength(1);
+  expect(item(blocked.itemId).stage).toBe("backlog");
+  await tick();
   expect(item(blocked.itemId).stage).toBe("building");
   expect((await env.factory.status(id)).scout?.rounds).toBe(2);
 });
@@ -70,4 +72,107 @@ it("backs off after an empty round and flags repeated rounds without work", asyn
   expect((await state()).scout?.rounds).toBe(2);
   await finishEmpty();
   expect((await state()).stallReason).toBeTruthy();
+});
+
+const issue = (title: string, body: string, labels: string[] = []) =>
+  env.gh.openIssue({
+    projectId: env.project.id,
+    title,
+    author: "codeden",
+    labels: ["enhancement", ...labels],
+    body,
+  });
+const byIssue = (n: number) =>
+  env.factory.data.items(env.project.id).find((i) => i.issue?.number === n);
+
+it("runs three issue stages with controlled builder and reviewer responses and waits for green main", async () => {
+  env = createFactoryEnv();
+  await enable();
+  const a = issue("Add counter core", "Counter");
+  const b = issue(
+    "Add count storage",
+    `Épico e fonte da verdade: #1485 (spec). Depende de #${a.number} integrado e validado.`,
+  );
+  const c = issue("Add count reset", `Depends on #${b.number}.`);
+  await tick();
+  expect(byIssue(b.number)?.dependsOn).toEqual([a.number]);
+  expect(byIssue(c.number)?.dependsOn).toEqual([b.number]);
+  for (const [i, current] of [a, b, c].entries()) {
+    const id = byIssue(current.number)?.id as string;
+    expect(item(id).stage, JSON.stringify([i, item(id).note])).toBe("building");
+    expect(env.factory.data.items(env.project.id, ["building"])).toHaveLength(1);
+    await env.factory.submitAnalysis(env.repo.get(item(id).builderSessionId as string), {
+      decision: "implement",
+      summary: "Missing",
+      spec: current.title,
+      acceptanceCriteria: ["Counter increments"],
+    });
+    await openPr(id);
+    await tick();
+    review(id);
+    await env.setStatus(item(id).reviewerSessionId as string, "idle");
+    await tick();
+    expect(env.gh.merges).toHaveLength(i + 1);
+    expect(item(id).stage).toBe("watching");
+    env.gh.main.checks = "pending";
+    await tick();
+    expect(env.factory.data.items(env.project.id, ["building"])).toHaveLength(0);
+    env.gh.main.checks = "success";
+    await tick();
+    expect(item(id).stage).toBe("merged");
+  }
+  expect(env.factory.data.items(env.project.id)).toHaveLength(3);
+});
+it("parks cycles, missing references and human holds; reconciles edits", async () => {
+  env = createFactoryEnv();
+  await enable();
+  const a = issue("Add count", "");
+  const b = issue("Save count", `Depends on #${a.number}.`);
+  a.body = `Depends on #${b.number}`;
+  const c = issue("Clear count", "Depends on #99999.");
+  const h = issue("Display count", "", ["factory:hold"]);
+  await tick();
+  expect(byIssue(a.number)?.note).toMatch(/cycle/);
+  expect(byIssue(b.number)?.note).toMatch(/cycle/);
+  expect(byIssue(c.number)?.note).toMatch(/unknown issue/);
+  expect(byIssue(h.number)).toBeUndefined();
+  await expect(
+    env.factory.release(env.project.id, { issueNumber: h.number }, "pm"),
+  ).rejects.toThrow(/person/);
+  a.body = "Independent";
+  await tick();
+  expect(byIssue(a.number)?.stage).toBe("building");
+  expect(byIssue(b.number)?.stage).toBe("backlog");
+  expect(byIssue(h.number)).toBeUndefined();
+});
+
+it("only returns explicit PM dependency stops after the hold ends; retains cost limits", async () => {
+  env = createFactoryEnv();
+  await enable();
+  const waiting = issue("Waiting for core", "Depends on #999.");
+  const manual = issue("Waiting for product", "Depends on #999.");
+  await tick();
+  for (const current of [waiting, manual]) {
+    const id = byIssue(current.number)?.id as string;
+    const by = current === waiting ? "pm" : "user";
+    env.factory.data.updateItem(id, (i) => ({
+      ...i,
+      stage: "failed",
+      stop: {
+        sessionId: "stopped-builder",
+        by,
+        at: new Date().toISOString(),
+        reason: "Depends on #999",
+      },
+      reason:
+        by === "pm" ? "Stopped by the PM: Depends on #999" : "Stopped by you: Depends on #999",
+    }));
+    current.labels.push("factory:hold");
+  }
+  await tick();
+  expect(byIssue(waiting.number)?.stage).toBe("failed");
+  waiting.labels = manual.labels = [];
+  await tick();
+  expect(byIssue(waiting.number)?.stage).toBe("backlog");
+  expect(byIssue(manual.number)?.stage).toBe("failed");
 });

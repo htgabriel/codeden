@@ -12,7 +12,9 @@ import { budgetPaused } from "./budget-reset";
 import { archiveFinished, sweepFailedSessions } from "./cleanup";
 import { closedIssueOf, settleClosedIssues } from "./closed-issues";
 import { budgetSpend, type FactoryContext, visionOf } from "./context";
+import { dependencyProblem } from "./dependencies";
 import { advanceDrain } from "./drain";
+import { isEpicItem } from "./epics";
 import { fileDueFollowUps } from "./follow-ups";
 import { itemHeld, settleHolds } from "./hold";
 import { advanceInFlight } from "./in-flight";
@@ -247,7 +249,13 @@ async function assignAgents(
   const queued = ctx.store
     .items(project.id, ["backlog"])
     // A held item stays parked until its issue is released (`hold.ts`).
-    .filter((i) => i.source !== "revert" && (!only || only.has(i.id)) && !itemHeld(ctx, i));
+    .filter(
+      (i) =>
+        i.source !== "revert" &&
+        (!only || only.has(i.id)) &&
+        !itemHeld(ctx, i) &&
+        !isEpicItem(ctx, i),
+    );
   const queue = scheduleOrder(queued.sort(queueOrder), openPrFiles(ctx, project));
   const vision = visionOf(project).text;
   const index = issueIndex(ctx, project.id);
@@ -262,6 +270,11 @@ async function assignAgents(
       }));
       continue;
     }
+    const problem = dependencyProblem(ctx, item, index);
+    if (problem) {
+      scheduleNote(ctx, item.id, `Waiting for issue correction: ${problem}`);
+      continue;
+    }
     const needs = blockedBy(item, index);
     if (needs.length) {
       scheduleNote(
@@ -270,6 +283,20 @@ async function assignAgents(
         `Waiting for issue${needs.length === 1 ? "" : "s"} ${needs.map((n) => `#${n}`).join(", ")} to merge`,
       );
       continue;
+    }
+    if (item.dependsOn?.length) {
+      const head = await ctx.mainCi.head(ctx.github, project.id);
+      if (
+        !head ||
+        (head.checks !== "success" && !(!loop.tuning.requireCi && head.checks === "none"))
+      ) {
+        scheduleNote(
+          ctx,
+          item.id,
+          "Waiting for issue dependencies: default branch CI is not confirmed",
+        );
+        continue;
+      }
     }
     const takesRoom = !finishesOpenWork(ctx, item);
     if (takesRoom && wip.openPrs + building >= wip.limit) {
