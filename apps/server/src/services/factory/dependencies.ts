@@ -3,7 +3,7 @@ import type { FactoryContext } from "./context";
 import { issueHeld } from "./hold";
 import { overItemBudget } from "./item-budget";
 import { unlinkedBuilderPr } from "./spec-early-pr";
-import { endedByStop } from "./stops";
+import { dependencyStop } from "./stops";
 
 // Only explicit, local declarations. FutJá uses a second sentence after an epic link.
 export function parseDependencies(body: string): number[] {
@@ -22,15 +22,6 @@ export function parseDependencies(body: string): number[] {
 
 export function invalidDependencies(deps: number[]) {
   return deps.length > 12 || deps.some((n) => !Number.isSafeInteger(n) || n < 1);
-}
-
-// Explicitly machine-resumable PM stop. Free text and user stops are never authorization.
-function dependencyStop(item: FactoryItem) {
-  return (
-    item.stop?.by === "pm" &&
-    endedByStop(item) &&
-    /^(?:depends on|depende de) #\d+\.?$/i.test(item.stop.reason)
-  );
 }
 
 /** Re-read declarations on queued issues, including those parked before this upgrade.

@@ -7,6 +7,7 @@ import {
 } from "@codeden/contracts";
 import type { AppServices } from "../../../services/container";
 import { invalidDependencies, parseDependencies } from "../../../services/factory/dependencies";
+import { dependencyStop } from "../../../services/factory/stops";
 import { ToolError } from "../../define";
 import { lastAssistantMessage } from "../shared/session-items";
 
@@ -159,21 +160,21 @@ export async function inspectHold(
   );
   const held = issue.labels.includes(FACTORY_HOLD_LABEL);
   if (held) {
-    if (item?.stop)
+    if (item?.stop && !dependencyStop(item))
       throw new ToolError("Deliberate stop. Do not change this hold by automatic reconciliation.");
     const { owner, repo } = github.githubRepo(projectId);
     const events = await github.client.run((gh) =>
       gh.paginate(gh.rest.issues.listEvents, { owner, repo, issue_number: n, per_page: 100 }),
     );
-    const last = events
-      .filter(
-        (e) =>
-          "label" in e &&
-          e.label?.name === FACTORY_HOLD_LABEL &&
-          ["labeled", "unlabeled"].includes(e.event),
-      )
-      .at(-1);
+    const labels = events.filter(
+      (e) =>
+        "label" in e &&
+        e.label?.name === FACTORY_HOLD_LABEL &&
+        ["labeled", "unlabeled"].includes(e.event),
+    );
+    const last = labels.at(-1);
     if (
+      (labels.length > 1 && labels.at(-2)?.created_at === last?.created_at) ||
       last?.event !== "labeled" ||
       !ownsLabel(hold, last.actor?.login, (await github.connection()).login, last.created_at)
     )

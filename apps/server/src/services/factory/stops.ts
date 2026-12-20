@@ -76,7 +76,16 @@ export function endStopped(ctx: FactoryContext, loop: FactoryLoop, item: Factory
   return failItem(ctx, loop, item, reason, { countsAsFailure: false, notify: false });
 }
 
-/** Whether a failed item ended by a stop made on purpose: it never goes back by itself. */
+// Explicitly machine-resumable PM stop. Free text and user stops are never authorization.
+export function dependencyStop(item: FactoryItem) {
+  return (
+    item.stop?.by === "pm" &&
+    endedByStop(item) &&
+    /^(?:depends on|depende de) #\d+\.?$/i.test(item.stop.reason)
+  );
+}
+
+/** Whether a failed item ended by a deliberate stop. */
 export function endedByStop(item: FactoryItem): boolean {
   return (
     item.stage === "failed" && item.stop !== null && item.reason === factoryStopReason(item.stop)

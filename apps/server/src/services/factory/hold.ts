@@ -15,6 +15,7 @@ import {
 import { conflict, errorMessage, notFound } from "../errors";
 import { type FactoryContext, factoryNotice, raiseInbox } from "./context";
 import { diagnose } from "./epic-recovery";
+import { dependencyStop } from "./stops";
 import { ACTIVE_STAGES, WAITING_STAGES } from "./store";
 
 /**
@@ -181,6 +182,8 @@ export async function releaseIssue(
   }
   if (by === "pm" && !loop.holds.some((h) => h.issueNumber === issue.number && h.by === "pm"))
     throw conflict("Only a person can release this hold", "human_hold");
+  if (by === "pm" && item?.stop && !dependencyStop(item))
+    throw conflict("Deliberate stop requires human review", "human_hold");
   if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   if (recorded) {
     ctx.store.saveLoop(
@@ -292,7 +295,9 @@ export function reviewHolds(ctx: FactoryContext, project: Project, loop: Factory
   let legacy = 0;
   const holds = loop.holds.map((h): FactoryHold => {
     if (h.by !== "pm" || h.review?.escalatedAt) return h;
-    if (itemOf(ctx, project.id, h.issueNumber)?.stop) return h;
+    const item = itemOf(ctx, project.id, h.issueNumber);
+    // A deliberate stop has a recorded owner and decision. Only explicit dependency stops resume.
+    if (item?.stop && !dependencyStop(item)) return h;
     const r = h.review;
     if (!r) return { ...h, review: schedule(now, interval + (legacy++ % 10) * 60_000) };
     if (Date.parse(r.nextAt) > now.getTime()) return h;
