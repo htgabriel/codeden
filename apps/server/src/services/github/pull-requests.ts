@@ -3,6 +3,7 @@ import {
   type GitHubRepo,
   GithubPr,
   githubPrId,
+  isFactorySession,
   type Session,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
@@ -16,6 +17,7 @@ import type { GithubClient } from "./client";
 import { diffPr } from "./diff";
 import { type FetchedPr, fetchPullRequests, toGithubPr } from "./graphql";
 import type { GithubStore } from "./store";
+import { assertVerificationMarkers, hasVerificationValidator } from "./verification-report";
 
 /** What `create_pull_request` asks for. */
 export interface CreatePullRequestInput {
@@ -122,6 +124,30 @@ export async function createPullRequest(
     );
   }
 
+  const issue = input.issue ?? session.issue?.number ?? null;
+  const existing = await deps.client.run(async (octokit) => {
+    const res = await octokit.rest.pulls.list({
+      owner: repo.owner,
+      repo: repo.repo,
+      head: `${repo.owner}:${branch}`,
+      state: "open",
+      per_page: 1,
+    });
+    return res.data[0];
+  });
+  let verificationBase: string | undefined;
+  if (isFactorySession(session) || session.workKey.startsWith("factory:revert:")) {
+    const target = existing?.base.ref ?? base;
+    const sha = await deps.client.run(
+      async (api) =>
+        (await api.rest.repos.getBranch({ owner: repo.owner, repo: repo.repo, branch: target }))
+          .data.commit.sha,
+    );
+    if (await deps.client.run((api) => hasVerificationValidator(api, repo, sha))) {
+      assertVerificationMarkers(input.body);
+      verificationBase = sha;
+    }
+  }
   let commit: string | null = null;
   const runner = runnerForSession(deps, session.id);
   try {
@@ -137,6 +163,21 @@ export async function createPullRequest(
         await runner.request({ name: "git.commit", cwd, message: input.commitMessage }, 5 * 60_000)
       ).commit;
     }
+    if (verificationBase) {
+      await runner.request(
+        {
+          name: "git.verifyReport",
+          cwd,
+          base: verificationBase,
+          body: pullRequestBody(
+            input.body ?? "",
+            input.issue ?? session.issue?.number ?? null,
+            session,
+          ),
+        },
+        35000,
+      );
+    }
     // A runner in a sandbox gets the token for this push only (§9.2); others use their own git.
     const credential = await deps.git?.credentialFor(runner, githubCloneUrl(repo.owner, repo.repo));
     await pushBranch(runner, session, cwd, branch, credential);
@@ -144,17 +185,6 @@ export async function createPullRequest(
     throw toServiceError(error);
   }
 
-  const issue = input.issue ?? session.issue?.number ?? null;
-  const existing = await deps.client.run(async (octokit) => {
-    const res = await octokit.rest.pulls.list({
-      owner: repo.owner,
-      repo: repo.repo,
-      head: `${repo.owner}:${branch}`,
-      state: "open",
-      per_page: 1,
-    });
-    return res.data[0];
-  });
   let number: number;
   if (existing) {
     number = existing.number;

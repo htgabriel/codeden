@@ -18,6 +18,7 @@ import {
 } from "./git/checkpoints";
 import * as gitOps from "./git/ops";
 import { unpushed } from "./git/unpushed";
+import { verifyReport } from "./git/verify-report";
 import type { Journal } from "./journal";
 import type { McpLinkChannel } from "./mcp/link-upstream";
 import { listPorts } from "./ports";
@@ -277,6 +278,8 @@ export async function executeCommand(core: RunnerCore, command: RunnerCommand): 
       core.emit({ kind: "checkpoint.created", sessionId: command.sessionId, index, ref, commit });
       return { ref: cp.ref, commit: cp.commit };
     }
+    case "git.verifyReport":
+      return verifyReport(command.cwd, command.base, command.body);
     case "git.status":
       return gitOps.status(command.cwd);
     case "git.unpushed":
