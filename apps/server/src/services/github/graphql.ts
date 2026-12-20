@@ -21,7 +21,7 @@ fragment PrFields on PullRequest {
   closingIssuesReferences(first: 10) { nodes { number } }
   commits(last: 50) { nodes { commit { oid messageHeadline } } }
   head: commits(last: 1) {
-    nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
+    nodes { commit { statusCheckRollup { state contexts(first: 100) { pageInfo { hasNextPage } nodes {
       __typename
       ... on CheckRun { name status conclusion detailsUrl }
       ... on StatusContext { context state targetUrl }
@@ -81,7 +81,7 @@ export interface GqlPullRequest {
       commit: {
         statusCheckRollup: {
           state: string;
-          contexts: { nodes: Array<GqlContext | null> };
+          contexts: { pageInfo?: { hasNextPage: boolean }; nodes: Array<GqlContext | null> };
         } | null;
       };
     } | null>;
@@ -152,7 +152,10 @@ const FAILED = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAIL
 
 /** Summarise a head commit's check runs and commit statuses. */
 export function summarizeChecks(
-  rollup: { state: string; contexts: { nodes: Array<GqlContext | null> } } | null,
+  rollup: {
+    state: string;
+    contexts: { pageInfo?: { hasNextPage: boolean }; nodes: Array<GqlContext | null> };
+  } | null,
 ): GithubChecksSummary {
   const checks: GithubCheck[] = [];
   let passed = 0;
@@ -200,9 +203,13 @@ export function summarizeChecks(
   const inconclusive =
     !failed &&
     ((aggregate === "success" && (!passed || skippedGate || pending > 0)) ||
-      (aggregate === "failure" && cancelled));
+      (aggregate === "failure" && cancelled && !rollup?.contexts.pageInfo?.hasNextPage));
   return {
-    state: inconclusive ? "pending" : aggregate,
+    state:
+      inconclusive ||
+      (aggregate === "success" && (failed > 0 || rollup?.contexts.pageInfo?.hasNextPage))
+        ? "pending"
+        : aggregate,
     total: checks.length,
     passed,
     failed,

@@ -24,3 +24,14 @@ it("separates cancellation from failure without clearing a real failure", () => 
     failed: 1,
   });
 });
+it("keeps truncated rollups and contradictory successes out of the merge queue", () => {
+  expect(summary(["FAILURE"], "SUCCESS").state).toBe("pending");
+  const contexts = {
+    pageInfo: { hasNextPage: true },
+    nodes: [{ __typename: "CheckRun" as const, status: "COMPLETED", conclusion: "CANCELLED" }],
+  };
+  expect(summarizeChecks({ state: "FAILURE", contexts }).state).toBe("failure");
+  expect(
+    summarizeChecks({ state: "SUCCESS", contexts: { ...contexts, nodes: [] } }).state,
+  ).not.toBe("success");
+});

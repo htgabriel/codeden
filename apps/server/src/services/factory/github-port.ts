@@ -465,7 +465,10 @@ export class GithubFactoryPort implements FactoryGithub {
       reportedChecks: pr.checks.total,
       checks: pr.checks.state,
       failedChecks: pr.checks.checks
-        .filter((c) => c.conclusion && !["success", "neutral", "skipped"].includes(c.conclusion))
+        .filter(
+          (c) =>
+            c.conclusion && !["success", "neutral", "skipped", "cancelled"].includes(c.conclusion),
+        )
         .map((c) => c.name),
       mergeable: pr.mergeable,
       mergeState: pr.mergeState ?? "unknown",
