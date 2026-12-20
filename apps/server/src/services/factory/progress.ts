@@ -160,7 +160,7 @@ export async function advanceBuilding(
     return loop;
   }
   if (stoppedSinceNudge(s, nudged, ctx.now(), loop.tuning)) {
-    const why = s.result ? `${s.result.outcome}: ${s.result.summary}` : "no pull request";
+    const why = s.result?.turnId ? `${s.result.outcome}: ${s.result.summary}` : "no pull request";
     return fail(`The builder finished without a pull request (${why})`);
   }
   return loop;

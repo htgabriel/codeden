@@ -134,7 +134,7 @@ export class NoticeDelivery {
   private turnFailed(session: Session, turnId: string): void {
     // The factory owns the persisted attempt count and reset time for these requests.
     const carried = this.carried(session.id, turnId).filter(
-      (id) => !id.startsWith("factory-epic-"),
+      (id) => !id.startsWith("factory-epic-") && !id.startsWith("factory-hold-review-"),
     );
     if (carried.length === 0) return;
     this.deps.notices.markReturned(carried);

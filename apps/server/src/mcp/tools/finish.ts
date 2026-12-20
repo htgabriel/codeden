@@ -1,6 +1,7 @@
 import { SessionResult } from "@codeden/contracts";
 import { z } from "zod";
 import { defineTool } from "../define";
+import { currentTurn } from "../transcript";
 
 /** `finish` (§8.3): the structured result of the session's work. */
 export const finish = defineTool({
@@ -10,11 +11,17 @@ export const finish = defineTool({
   roles: ["agent"],
   scope: "session",
   alwaysLoad: true,
-  input: SessionResult.omit({ at: true }).extend({
+  input: SessionResult.omit({ at: true, turnId: true }).extend({
     summary: z.string().min(1).max(4_000).describe("What was done, in a few sentences"),
   }),
   handler: async (input, { services, sessionId }) => {
-    const result = { ...input, at: new Date().toISOString() };
+    const { turnId } = currentTurn(services, sessionId);
+    const turn = services.sessionRepo.turn(sessionId, turnId);
+    const result = {
+      ...input,
+      turnId: turn?.status === "running" ? turnId : undefined,
+      at: new Date().toISOString(),
+    };
     services.sessionRepo.update(sessionId, (s) => ({ ...s, result }));
     return "Result recorded.";
   },

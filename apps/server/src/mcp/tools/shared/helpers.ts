@@ -87,7 +87,7 @@ export function compactSession(s: Session) {
     branch: s.branch,
     issue: s.issue?.number ?? null,
     pr: s.pr ? { number: s.pr.number, state: s.pr.state, url: s.pr.url } : null,
-    result: s.result ? { outcome: s.result.outcome, summary: s.result.summary } : null,
+    result: s.result?.turnId ? { outcome: s.result.outcome, summary: s.result.summary } : null,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };

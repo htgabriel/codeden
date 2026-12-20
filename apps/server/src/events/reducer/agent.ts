@@ -69,7 +69,15 @@ export function reduceAgentEvent(
         forkPoint: null,
         kind: event.kind ?? existing?.kind ?? null,
       });
-      if (isRootThread(d, sessionId, event.threadId)) setStatus(d, sessionId, "running", ts);
+      if (isRootThread(d, sessionId, event.threadId)) {
+        // Session summaries also feed automations, handoffs and factory failure decisions.
+        if ((event.kind ?? existing?.kind) !== "compact") {
+          updateSession(d, sessionId, ts, (s) =>
+            s.result && s.result.turnId !== event.turnId ? { ...s, result: null } : s,
+          );
+        }
+        setStatus(d, sessionId, "running", ts);
+      }
       break;
     }
     case "turn.completed":

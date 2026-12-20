@@ -271,7 +271,7 @@ export function renderNotices(list: Notice[], projectName?: (id: string) => stri
 function noticeDetail(n: Notice): string {
   switch (n.type) {
     case "session.finished":
-      return ` · ${n.data.workKey} · session ${short(n.data.sessionId)}${n.data.summary ? ` · "${clipKeepingEnd(n.data.summary)}"` : ""}`;
+      return ` · ${n.data.workKey} · session ${short(n.data.sessionId)}${n.data.summary ? ` · "${clipKeepingEnd(n.data.summary)}"` : " (no result for this turn)"}`;
     case "session.needs_input":
       return ` · ${n.data.kind}: ${quote(n.data.question, 200)} (${needsInputNote(n.data)})`;
     case "session.failed":

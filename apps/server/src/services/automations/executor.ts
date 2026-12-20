@@ -261,7 +261,7 @@ export class AutomationExecutor {
       finishedAt: terminal ? this.deps.now().toISOString() : null,
       error:
         status === "failed"
-          ? { message: session.result?.summary ?? "The session failed" }
+          ? { message: session.result?.turnId ? session.result.summary : "The session failed" }
           : run.error,
     });
   }

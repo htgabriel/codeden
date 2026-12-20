@@ -37,6 +37,17 @@ export const getIssue = defineTool({
     services.orchestration.github.getIssue(githubProject(services, projectId), number),
 });
 
+const editableLabels = z
+  .array(
+    z
+      .string()
+      .refine(
+        (label) => label.trim().toLowerCase() !== FACTORY_HOLD_LABEL,
+        "Use factory_hold_issue or factory_release_issue. Human holds require human release.",
+      ),
+  )
+  .optional();
+
 /** `triage_issue` (§8.3, §10 issue triage): labels, comment, accept or decline. */
 export const triageIssue = defineTool({
   name: "triage_issue",
@@ -48,17 +59,8 @@ export const triageIssue = defineTool({
   input: z.object({
     number: z.int().positive(),
     decision: z.enum(["ready", "needs_info", "unsafe", "out_of_scope", "duplicate"]),
-    labels: z.array(z.string()).optional(),
-    removeLabels: z
-      .array(
-        z
-          .string()
-          .refine(
-            (label) => label.trim().toLowerCase() !== FACTORY_HOLD_LABEL,
-            "Use factory_release_issue for holds. Human holds require human release.",
-          ),
-      )
-      .optional(),
+    labels: editableLabels,
+    removeLabels: editableLabels,
     comment: z.string().min(1).max(10_000).optional(),
     close: z.boolean().optional(),
   }),
@@ -77,7 +79,7 @@ export const createIssue = defineTool({
   input: z.object({
     title: z.string().trim().min(1).max(256),
     body: z.string().max(60_000),
-    labels: z.array(z.string()).optional(),
+    labels: editableLabels,
   }),
   handler: async (issue, { services, projectId }) =>
     services.orchestration.github.createIssue(githubProject(services, projectId), issue),

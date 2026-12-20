@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { triageIssue } from "../src/mcp/tools/pm/github";
+import { createIssue, triageIssue } from "../src/mcp/tools/pm/github";
 import { GithubFactoryPort } from "../src/services/factory/github-port";
 import type { GithubService } from "../src/services/github/github-service";
 import { createFactoryEnv, type FactoryEnv } from "./support/factory-env";
@@ -183,6 +183,9 @@ it("only returns explicit PM dependency stops after the hold ends; retains cost 
 
 it("does not allow triage to override factory hold ownership", () => {
   const triage = { number: 1, decision: "ready" };
+  const labels = [" FACTORY:Hold "];
+  expect(createIssue.input.safeParse({ title: "test", body: "test", labels }).success).toBe(false);
+  expect(triageIssue.input.safeParse({ ...triage, labels }).success).toBe(false);
   expect(
     triageIssue.input.safeParse({ ...triage, removeLabels: ["bug", " FACTORY:Hold "] }).success,
   ).toBe(false);

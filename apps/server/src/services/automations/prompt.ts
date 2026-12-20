@@ -64,8 +64,8 @@ export function sessionVars(session: Session): TemplateVars {
     "session.purpose": session.purpose,
     "session.workKey": session.workKey,
     "session.title": session.title ?? session.purpose,
-    "session.outcome": session.result?.outcome ?? "",
-    "session.summary": session.result?.summary ?? "",
+    "session.outcome": session.result?.turnId ? session.result.outcome : "",
+    "session.summary": session.result?.turnId ? session.result.summary : "",
     "session.branch": session.branch ?? "",
   };
 }

@@ -14,7 +14,7 @@ describe("reportTo: orchestrator", () => {
     projectId: "p1",
     rootThreadId: "t1",
     startedBy: { kind: "pm", id: "pm1", reportTo: "orchestrator" },
-    result: { outcome: "success", summary: "Audit done: 2 findings", at: ts },
+    result: { turnId: "u1", outcome: "success", summary: "Audit done: 2 findings", at: ts },
   };
   const unfinished: Session = { ...forOrchestrator, id: "a2", result: null };
   const pmOnly: Session = { ...forOrchestrator, id: "a3", startedBy: { kind: "pm", id: "pm1" } };
@@ -60,6 +60,15 @@ describe("reportTo: orchestrator", () => {
     );
   });
 
+  it("never recycles an earlier finish on a follow-up or an empty turn", () => {
+    const out = deriveNotices([turnDone("a1", "u1"), turnDone("a1", "u2"), turnDone("a1", "u3")], {
+      session: () => forOrchestrator,
+      finalMessage: (_, id) => (id === "u2" ? "Further work done" : null),
+    });
+    expect(out.map((d) => d.notice.target)).toEqual(["pm", "orchestrator", "pm", "pm"]);
+    expect(out[2]?.notice.data).toMatchObject({ summary: "Further work done", outcome: null });
+    expect(out[3]?.notice.data).toMatchObject({ summary: null, outcome: null });
+  });
   describe("through the PM's start_session", () => {
     let h: Harness;
     const PM = "pm-report";
@@ -84,7 +93,7 @@ describe("reportTo: orchestrator", () => {
         "pm",
         "start_session",
         {
-          prompt: "Run the audit",
+          prompt: "Run the audit [approval]",
           purpose: "Security audit",
           workKey: "request:audit",
           reportTo: "orchestrator",
@@ -96,7 +105,7 @@ describe("reportTo: orchestrator", () => {
       expect(started.status).toBe("started");
       const id = started.sessionId;
       await waitUntil(async () =>
-        (await h.detail(id)).session.status === "idle" ? true : undefined,
+        (await h.detail(id)).session.status === "waiting" ? true : undefined,
       );
       expect((await h.detail(id)).session.startedBy).toEqual({
         kind: "pm",
@@ -114,7 +123,12 @@ describe("reportTo: orchestrator", () => {
         id,
         h.projectId,
       );
-      await call("pm", "message_session", { sessionId: id, text: "Thanks" }, PM, h.projectId);
+      const approval = (
+        (await h.api("GET", `/inbox?sessionId=${id}`)).body as { id: string; kind: string }[]
+      ).find((i) => i.kind === "approval");
+      await h.api("POST", `/inbox/${approval?.id}/resolve`, {
+        response: { kind: "approval", decision: "allow_once" },
+      });
       const reported = await waitUntil(() =>
         notices.list({ target: "orchestrator" }).find((n) => n.type === "session.finished"),
       );
@@ -127,6 +141,18 @@ describe("reportTo: orchestrator", () => {
         notices.list({ target: "orchestrator" }).every((n) => n.deliveredAt) ? true : undefined,
       );
       expect(orchestrator.role).toBe("orchestrator");
+      await call("pm", "message_session", { sessionId: id, text: "Thanks" }, PM, h.projectId);
+      await waitUntil(() =>
+        notices.list({ target: "pm" }).filter((n) => n.type === "session.finished").length === 2
+          ? true
+          : undefined,
+      );
+      expect((await h.detail(id)).session.result).toBeNull();
+      const turnId = h.server.services.sessionRepo.rootTurnIds((await h.detail(id)).session)[0];
+      expect(notices.recordedResult(id, turnId ?? "", Number.MAX_SAFE_INTEGER)?.summary).toBe(
+        "No findings",
+      );
+      expect(notices.list({ target: "orchestrator" })).toHaveLength(1);
     });
   });
 });
