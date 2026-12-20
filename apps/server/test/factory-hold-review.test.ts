@@ -69,9 +69,21 @@ it("persists review across restart and requires refreshed evidence to release on
   };
   const inspection = await decide();
   expect(inspection.evidence).toBeTruthy();
+  for (const response of [inspection, await decide()]) {
+    expect(response).toMatchObject({
+      changed: false,
+      status: "inspection_only",
+      missing: ["evidence"],
+      confirmation: {
+        tool: "factory_release_issue",
+        requiredArguments: { issueNumber, evidence: inspection.evidence },
+      },
+    });
+    expect(issue.labels).toContain("factory:hold");
+  }
   issue.body += "\nStrict contract now passes. Stage 06 remains undecided.";
   const fresh = await decide(inspection.evidence);
-  expect(fresh.changed).toBe(false);
+  expect(fresh).toMatchObject({ changed: false, status: "evidence_changed" });
   expect(fresh.issue?.body).toContain("Stage 06");
   expect(issue.labels).toContain("factory:hold");
   expect((await decide(fresh.evidence)).held).toBe(false);
