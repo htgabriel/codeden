@@ -342,7 +342,7 @@ export function reviewHolds(ctx: FactoryContext, project: Project, loop: Factory
       target: "pm",
       event: "triage_needed",
       title,
-      text: `${title} from ${h.at}. Historical reason only: ${reason} Inspect with factory_release_issue before deciding. Reconcile latest evidence, stage documents, approvals and dependencies. Release only your own resolved technical hold. Protect deliberate stops, human and external holds. Record decision and route remaining work. Do not poll.`,
+      text: `${title} from ${h.at}. Historical reason only: ${reason} Inspect with factory_release_issue before deciding. inspection_only is not a CI rejection. If resolved, confirm with the returned evidence field and reason. Check held before reporting success. Reconcile latest evidence, stage documents, approvals and dependencies. Release only your own resolved technical hold. Protect deliberate stops, human and external holds. Record decision and route remaining work. Do not poll.`,
     });
     return {
       ...h,
