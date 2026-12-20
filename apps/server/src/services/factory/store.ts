@@ -6,6 +6,7 @@ import {
   type FactoryItemStage,
   type FactoryLesson,
   type FactoryLoop,
+  type FactoryTransition,
   FactoryTuning,
   LEGACY_SIZE_LIMITS,
   pipelineStep,
@@ -126,7 +127,7 @@ export class FactoryStore {
    * panels, while an idle factory ticks every 30 s. What the scout and its area reviewers
    * reported in the round since the caller read the loop is kept (`keepScoutReports`).
    */
-  saveLoop(changed: FactoryLoop): FactoryLoop {
+  saveLoop(changed: FactoryLoop, audit?: Partial<FactoryTransition>): FactoryLoop {
     const current = this.loop(changed.projectId);
     const loop = current
       ? { ...changed, scout: keepScoutReports(changed.scout, current.scout) }
@@ -134,7 +135,24 @@ export class FactoryStore {
     if (current && sameLoop(current, loop)) return { ...loop, updatedAt: current.updatedAt };
     const next = { ...loop, updatedAt: new Date().toISOString() };
     this.events.append([
-      { type: "factory.loop.updated", sessionId: null, payload: { loop: next } },
+      {
+        type: "factory.loop.updated",
+        sessionId: null,
+        payload: {
+          loop: next,
+          transition: {
+            actor: audit?.actor ?? "unknown",
+            origin: audit?.origin ?? "loop",
+            before: current?.state ?? null,
+            after: next.state,
+            reason: audit?.reason ?? next.pausedReason ?? "loop update",
+            next: next.state === "paused" ? "resolve pause" : "reconcile on tick",
+            issue: audit?.issue,
+            pr: audit?.pr,
+            sha: audit?.sha,
+          },
+        },
+      },
     ]);
     return next;
   }
@@ -362,7 +380,23 @@ export class FactoryStore {
     };
     const tracked = { ...item, sessionIds: trackedSessions(item) };
     this.events.append([
-      { type: "factory.item.updated", sessionId: null, payload: { item: tracked } },
+      {
+        type: "factory.item.updated",
+        sessionId: null,
+        payload: {
+          item: tracked,
+          transition: {
+            actor: "unknown",
+            origin: tracked.source,
+            before: null,
+            after: tracked.stage,
+            reason: "intake",
+            next: pipelineStep(tracked),
+            issue: tracked.issue?.number,
+            pr: tracked.pr?.number,
+          },
+        },
+      },
     ]);
     this.reads.remember(tracked);
     return tracked;
@@ -377,7 +411,12 @@ export class FactoryStore {
   updateItem(
     id: string,
     change: (item: FactoryItem) => FactoryItem,
-    opts: { touch?: boolean } = {},
+    opts: {
+      touch?: boolean;
+      actor?: FactoryTransition["actor"];
+      origin?: string;
+      sha?: string;
+    } = {},
   ): FactoryItem {
     const current = this.item(id);
     if (!current) throw new Error(`No factory item ${id}`);
@@ -391,7 +430,24 @@ export class FactoryStore {
       pipelineStep(changed) === pipelineStep(current) ? changed : { ...changed, stepSince: now };
     const next = opts.touch === false ? stepped : { ...stepped, updatedAt: now };
     this.events.append([
-      { type: "factory.item.updated", sessionId: null, payload: { item: next } },
+      {
+        type: "factory.item.updated",
+        sessionId: null,
+        payload: {
+          item: next,
+          transition: {
+            actor: opts.actor ?? "unknown",
+            origin: opts.origin ?? next.source,
+            before: current.stage,
+            after: next.stage,
+            reason: next.reason ?? next.note ?? pipelineStep(next),
+            next: pipelineStep(next),
+            issue: next.issue?.number,
+            pr: next.pr?.number ?? current.pr?.number,
+            sha: opts.sha ?? next.mergeSha ?? undefined,
+          },
+        },
+      },
     ]);
     this.reads.remember(next);
     return next;

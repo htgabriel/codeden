@@ -254,6 +254,93 @@ describe("factory loop state machine (§10.1)", () => {
     expect(env.starts).toHaveLength(2);
   });
 
+  it("FutJá #1479: unchanged red CI waits, rechecks, then escalates once without another turn", async () => {
+    env = createFactoryEnv();
+    enable();
+    env.factory.setMode(env.project.id, {
+      mode: "software_factory",
+      tuning: { maxFixAttempts: 2 },
+    });
+    const { id } = backlogItem();
+    await tick();
+    const sessionId = item(id).builderSessionId as string;
+    env.gh.openPr({
+      sessionId,
+      title: item(id).title,
+      files: ["src/a.ts", "test/a.test.ts"],
+      checks: "failure",
+    });
+    await env.setStatus(sessionId, "idle");
+    await tick();
+    await tick();
+    expect(item(id).attempts).toBe(1);
+    await env.setStatus(sessionId, "idle");
+    await tick();
+    await tick();
+    expect(item(id)).toMatchObject({
+      attempts: 1,
+      stage: "verifying",
+      note: expect.stringContaining("No verified progress"),
+    });
+    env.clock.offsetMs += 31 * 60_000;
+    await tick();
+    expect(item(id)).toMatchObject({ attempts: 1, stage: "failed", failureKind: "stuck" });
+  });
+
+  it("FutJa #1294: QA running consumes no turn and uploaded evidence releases review", async () => {
+    env = createFactoryEnv();
+    enable();
+    const { id } = backlogItem();
+    await tick();
+    const sessionId = item(id).builderSessionId as string;
+    const pr = env.gh.openPr({
+      sessionId,
+      title: item(id).title,
+      files: ["src/Button.tsx", "test/button.test.ts"],
+      body: "QA: running\n\n## Test results\n- unit tests: passed",
+    });
+    await env.setStatus(sessionId, "idle");
+    await tick();
+    await tick();
+    expect(item(id)).toMatchObject({
+      attempts: 0,
+      stage: "verifying",
+      note: expect.stringContaining("Waiting for QA evidence"),
+    });
+    pr.evidence = true;
+    await tick();
+    expect(item(id).reviewerSessionId).toBeTruthy();
+    expect(item(id).attempts).toBe(0);
+  });
+
+  it("waits for a missing runner without charging the builder or pausing the loop", async () => {
+    env = createFactoryEnv();
+    enable();
+    const { id } = backlogItem();
+    await tick();
+    const sessionId = item(id).builderSessionId as string;
+    const pr = env.gh.openPr({
+      sessionId,
+      title: item(id).title,
+      files: ["src/a.ts", "test/a.test.ts"],
+      checks: "failure",
+    });
+    pr.failedChecks = ["runner offline"];
+    await env.setStatus(sessionId, "idle");
+    await tick();
+    await tick();
+    expect(item(id)).toMatchObject({
+      attempts: 0,
+      stage: "verifying",
+      note: expect.stringContaining("External blocker: runner"),
+    });
+    pr.failedChecks = [];
+    pr.checks = "success";
+    await tick();
+    expect(item(id).reviewerSessionId).toBeTruthy();
+    expect(item(id).attempts).toBe(0);
+  });
+
   it("asks the builder for one fix round before failing", async () => {
     env = createFactoryEnv();
     enable();

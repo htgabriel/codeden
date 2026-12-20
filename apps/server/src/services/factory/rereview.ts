@@ -5,6 +5,7 @@ import {
   stoppedRetry,
 } from "@codeden/contracts";
 import { isVerdictRecord, verdictHead } from "./approval";
+import { failedOnlyCi } from "./ci-only";
 import type { FactoryContext } from "./context";
 import type { FactoryPr } from "./github-port";
 import { closeInboxFor } from "./merge";
@@ -95,11 +96,7 @@ export function autoReReview(
   if (!head || pr.mergeable !== "mergeable" || !stoppedOnChecks(item)) return null;
   // A rerun can fix an infrastructure interruption without changing the commit.
   // Do not revive items that also failed review, evidence, security, or another gate.
-  const failed = item.checks.filter((c) => c.state === "fail");
-  const ciOnly =
-    failed.length === 1 &&
-    failed[0]?.name === "ci" &&
-    (!item.review || item.review.verdict === "approve");
+  const ciOnly = failedOnlyCi(item);
   if ((!newerThanVerdict(item, head) && !ciOnly) || item.nudges[`${AUTO}${head}`]) return null;
   if (autoReReviews(item) >= MAX_AUTO_REREVIEWS) return null;
   if (pr.checks === "success" || (pr.checks === "none" && !requireCi)) return "now";
@@ -129,12 +126,15 @@ function stale(key: string): boolean {
     [
       "ready",
       "ready_checked",
+      "repair_wait",
       MERGE_QUEUED,
       "reviewer",
       "rereview_pending",
       "rereview_sent",
       "reviewer_restarted",
-    ].includes(key) || key.startsWith("conflict_from_")
+    ].includes(key) ||
+    key.startsWith("waiting_repair_state_") ||
+    key.startsWith("conflict_from_")
   );
 }
 
@@ -148,47 +148,52 @@ export function resumeReview(
   ctx: FactoryContext,
   item: FactoryItem,
   pr: GitHubPrRef,
-  opts: { note: string; retry?: boolean; autoHead?: string },
+  opts: { note: string; retry?: boolean; autoHead?: string; actor?: "user" | "pm" },
 ): FactoryItem {
   const at = ctx.now().toISOString();
-  const resumed = ctx.store.updateItem(item.id, (i) => ({
-    ...i,
-    stage: "verifying",
-    pr,
-    review: null,
-    // A fresh review: reviewed or not is decided again, from the settings now.
-    agentReview: null,
-    attempts: opts.retry ? 0 : i.attempts,
-    // A retry is a person's (or the PM's) call to spend more: the per-item cap counts afresh.
-    itemBudgetSince: opts.retry ? at : i.itemBudgetSince,
-    reviewerSessionId: null,
-    reviewerProvider: null,
-    reviewerNote: null,
-    reason: null,
-    failureKind: null,
-    // A stop made on purpose is over: its stopped session no longer ends the item.
-    stop: null,
-    finishedAt: null,
-    // Cleanup archived its sessions; a revise round needs the builder again (a message brings
-    // it back), and they are archived again once the item is done.
-    sessionsArchivedAt: null,
-    earlierSessionIds: i.reviewerSessionId
-      ? [...new Set([...i.earlierSessionIds, i.reviewerSessionId])]
-      : i.earlierSessionIds,
-    note: opts.note,
-    nudges: {
-      // A full review replaces a re-check still owed and the environment strikes; a retry
-      // also starts the automatic re-reviews afresh.
-      ...Object.fromEntries(
-        Object.entries(withoutRecheck(withoutStrikes(i.nudges))).filter(
-          ([k]) => !stale(k) && !(opts.retry && k.startsWith(AUTO)),
+  const resumed = ctx.store.updateItem(
+    item.id,
+    (i) => ({
+      ...i,
+      stage: "verifying",
+      pr,
+      review: null,
+      // A fresh review: reviewed or not is decided again, from the settings now.
+      agentReview: null,
+      attempts: opts.retry ? 0 : i.attempts,
+      // A retry is a person's (or the PM's) call to spend more: the per-item cap counts afresh.
+      itemBudgetSince: opts.retry ? at : i.itemBudgetSince,
+      reviewerSessionId: null,
+      reviewerProvider: null,
+      reviewerNote: null,
+      reason: null,
+      failureKind: null,
+      // A stop made on purpose is over: its stopped session no longer ends the item.
+      stop: null,
+      finishedAt: null,
+      // Cleanup archived its sessions; a revise round needs the builder again (a message brings
+      // it back), and they are archived again once the item is done.
+      sessionsArchivedAt: null,
+      earlierSessionIds: i.reviewerSessionId
+        ? [...new Set([...i.earlierSessionIds, i.reviewerSessionId])]
+        : i.earlierSessionIds,
+      note: opts.note,
+      nudges: {
+        // A full review replaces a re-check still owed and the environment strikes; a retry
+        // also starts the automatic re-reviews afresh.
+        ...Object.fromEntries(
+          Object.entries(withoutRecheck(withoutStrikes(i.nudges))).filter(
+            ([k]) =>
+              !stale(k) && !(opts.retry && (k.startsWith(AUTO) || k.startsWith("repair_state_"))),
+          ),
         ),
-      ),
-      [CLEAN_REVIEW]: at,
-      verifying: at,
-      ...(opts.autoHead ? { [`${AUTO}${opts.autoHead}`]: at } : {}),
-    },
-  }));
+        [CLEAN_REVIEW]: at,
+        verifying: at,
+        ...(opts.autoHead ? { [`${AUTO}${opts.autoHead}`]: at } : {}),
+      },
+    }),
+    { actor: opts.actor ?? "factory", origin: "rereview", sha: opts.autoHead },
+  );
   // What waited on a person about the stopped PR (stuck, ready) no longer does.
   closeInboxFor(ctx, item.id, "Back in review");
   return resumed;

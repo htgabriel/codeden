@@ -19,7 +19,12 @@ export function failItem(
   item: FactoryItem,
   reason: string,
   /** `countsAsFailure: false` keeps it out of the failure streak that pauses the loop. */
-  opts: { countsAsFailure?: boolean; notify?: boolean; kind?: FactoryFailureKind } = {},
+  opts: {
+    countsAsFailure?: boolean;
+    notify?: boolean;
+    wakePm?: boolean;
+    kind?: FactoryFailureKind;
+  } = {},
 ): FactoryLoop {
   const at = ctx.now().toISOString();
   const kind = opts.kind ?? "checks";
@@ -43,7 +48,7 @@ export function failItem(
           ? `${reason}. This is outside its code: the factory puts it back by itself once the cause is gone.`
           : reason,
       itemIds: [item.id],
-      wake: false,
+      wake: opts.wakePm ?? false,
     });
   }
   if (opts.countsAsFailure === false || kind !== "checks") return loop;

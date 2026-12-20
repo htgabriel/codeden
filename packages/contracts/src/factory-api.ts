@@ -251,6 +251,23 @@ export type ReviewVerdictSubmission = z.infer<typeof ReviewVerdictSubmission>;
 
 /** A work item of the factory loop. */
 export const FactoryItem = z.object({
+  /** A PM-owned index, never dispatched as a build. Optional on existing event logs. */
+  epic: z
+    .object({
+      children: z.array(z.int().positive()).max(50),
+      spec: z.string(),
+      request: z.string(),
+      attempts: z.int().nonnegative(),
+      requestedAt: z.string(),
+      /** A merged PR left the originating issue open for scope reconciliation. */
+      partial: z.boolean().optional(),
+      /** Persist the recovery window and latest notice across service restarts. */
+      startedAt: z.string().optional(),
+      noticeId: z.string().optional(),
+      escalatedAt: z.string().optional(),
+      report: z.object({ sha: z.string(), url: z.string() }).optional(),
+    })
+    .optional(),
   /** Earlier GitHub issues this work needs to land first. */
   dependsOn: z.array(z.int().positive()).max(12).optional(),
   id: Id,
@@ -642,6 +659,7 @@ export const FactoryLoop = z.object({
   projectId: Id,
   state: FactoryLoopState,
   pausedReason: z.string().nullable(),
+  technicalPauseItem: z.string().optional(),
   consecutiveFailures: z.int().nonnegative(),
   /** Local day (`YYYY-MM-DD`) the counters below belong to. */
   day: z.string(),
@@ -1181,9 +1199,30 @@ export type FactoryAllowLargeChangeRequest = z.infer<typeof FactoryAllowLargeCha
 // ---------------------------------------------------------------- events
 
 /** Payloads of the factory's persisted events (projected into `factory_*` tables). */
+export const FactoryTransition = z.object({
+  actor: z.enum([
+    "user",
+    "pm",
+    "builder",
+    "reviewer",
+    "factory",
+    "external_assistant",
+    "external_automation",
+    "unknown",
+  ]),
+  origin: z.string(),
+  before: z.string().nullable(),
+  after: z.string(),
+  reason: z.string(),
+  next: z.string(),
+  issue: z.number().optional(),
+  pr: z.number().optional(),
+  sha: z.string().optional(),
+});
+export type FactoryTransition = z.infer<typeof FactoryTransition>;
 export const FACTORY_EVENT_PAYLOADS = {
-  "factory.loop.updated": z.object({ loop: FactoryLoop }),
-  "factory.item.updated": z.object({ item: FactoryItem }),
+  "factory.loop.updated": z.object({ loop: FactoryLoop, transition: FactoryTransition.optional() }),
+  "factory.item.updated": z.object({ item: FactoryItem, transition: FactoryTransition.optional() }),
   "factory.digest.created": z.object({ digest: FactoryDigest }),
   /** A lesson recorded, recorded again (`times`) or forgotten (`removedAt`); an upsert. */
   "factory.lesson.updated": z.object({ lesson: FactoryLesson }),

@@ -13,7 +13,7 @@ const FINAL: ReadonlySet<SessionStatus> = new Set(["completed", "stopped", "fail
  * fails the session and raises a `run_failed` inbox item (or updates the session's open one: one
  * item per run); a normal exit stops it; an exit
  * because the runner is going away keeps it resumable (`interrupted` if a turn was cut off). Either way,
- * open questions and approvals can no longer be answered and are dismissed. Pure.
+ * only process-bound requests lose their answer channel. Pure.
  */
 export function reduceProcessEvent(
   reader: ProjectionReader,
@@ -29,6 +29,13 @@ export function reduceProcessEvent(
 
   for (const inbox of d.openInboxForSession(session.id)) {
     if (inbox.kind !== "approval" && inbox.kind !== "question") continue;
+    // ask_user is answered through QuestionBroker after restart, not through this process.
+    // A deliberate session stop dismisses requests explicitly in SessionService.stop.
+    if (inbox.kind === "question" && inbox.itemId && !FINAL.has(session.status)) {
+      const item = d.getItem(session.id, inbox.itemId)?.item;
+      if (item?.kind === "user_question" && item.deferred && item.status === "in_progress")
+        continue;
+    }
     d.putInbox(closeInbox(inbox, "dismissed", { status: "cancelled", reason: event.state }, ts));
   }
 

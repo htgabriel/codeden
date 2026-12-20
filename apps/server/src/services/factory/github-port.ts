@@ -26,6 +26,7 @@ import { coveredMainCancellation } from "./github-port-main-cancellation";
 import * as prOps from "./github-port-prs";
 import * as revertOps from "./github-port-revert";
 import { emptyRollups } from "./github-port-watch";
+import { annotationHint } from "./repair-state";
 
 /** A pull request as the merge checks read it. */
 export interface FactoryPr {
@@ -116,6 +117,11 @@ export type Commenter = IssueAuthor;
  * scripted GitHub. `GithubFactoryPort` implements it over `GithubService`.
  */
 export interface FactoryGithub {
+  ciDiagnosis?(
+    projectId: string,
+    head: string,
+    names: string[],
+  ): Promise<{ kind: string; text: string } | null>;
   isGithubProject(projectId: string): boolean;
   /** The login of the account CodeDen uses on GitHub (always trusted); null when unknown. */
   viewerLogin(): Promise<string | null>;
@@ -260,6 +266,49 @@ export class GithubFactoryPort implements FactoryGithub {
     // Remember a failure only briefly, so trust comes back as soon as GitHub does.
     this.login = { value, at: value ? Date.now() : Date.now() - LOGIN_TTL_MS + 30_000 };
     return value;
+  }
+
+  async ciDiagnosis(projectId: string, head: string, names: string[]) {
+    const { owner, repo } = this.github.githubRepo(projectId);
+    return this.request(() =>
+      this.github.client.run(async (o) => {
+        const runs = await o.rest.checks.listForRef({
+          owner,
+          repo,
+          ref: head,
+          filter: "latest",
+          per_page: 100,
+        });
+        const run = runs.data.check_runs.find(
+          (c) => c.head_sha === head && c.conclusion === "failure" && names.includes(c.name),
+        );
+        if (!run) return null;
+        const annotations = await o.rest.checks.listAnnotations({
+          owner,
+          repo,
+          check_run_id: run.id,
+          per_page: 10,
+        });
+        const hints = annotations.data
+          .filter((a) => a.annotation_level === "failure")
+          .map((a) => annotationHint(a.message ?? ""));
+        const hint = hints.find((h) => h.kind !== "unknown") ?? hints.find((h) => h.excerpt);
+        const jobId = run.details_url?.match(/\/actions\/runs\/\d+\/job\/(\d+)$/)?.[1];
+        const job = jobId
+          ? await o.rest.actions
+              .getJobForWorkflowRun({ owner, repo, job_id: Number(jobId) })
+              .catch(() => null)
+          : null;
+        const step =
+          job?.data.head_sha === head && job.data.id === Number(jobId) && job.data.name === run.name
+            ? job.data.steps?.find((s) => s.conclusion === "failure")
+            : null;
+        return {
+          kind: hint?.kind ?? "unknown",
+          text: `${jobId ? `Job ${jobId}` : `Check run ${run.id}`}${step ? `, step ${step.number}` : ""} annotation: ${hint?.excerpt ?? "no safe excerpt"}`,
+        };
+      }),
+    );
   }
 
   async issueAuthor(projectId: string, number: number): Promise<IssueAuthor> {
@@ -416,7 +465,10 @@ export class GithubFactoryPort implements FactoryGithub {
       reportedChecks: pr.checks.total,
       checks: pr.checks.state,
       failedChecks: pr.checks.checks
-        .filter((c) => c.conclusion && !["success", "neutral", "skipped"].includes(c.conclusion))
+        .filter(
+          (c) =>
+            c.conclusion && !["success", "neutral", "skipped", "cancelled"].includes(c.conclusion),
+        )
         .map((c) => c.name),
       mergeable: pr.mergeable,
       mergeState: pr.mergeState ?? "unknown",
@@ -612,14 +664,33 @@ export class GithubFactoryPort implements FactoryGithub {
     const repo = this.github.githubRepo(projectId);
     try {
       return await this.github.client.run(async (o) => {
+        const params = { owner: repo.owner, repo: repo.repo, ref: sha, per_page: 100 };
         const [combined, runs] = await Promise.all([
-          o.rest.repos.getCombinedStatusForRef({ owner: repo.owner, repo: repo.repo, ref: sha }),
-          o.rest.checks.listForRef({ owner: repo.owner, repo: repo.repo, ref: sha, per_page: 100 }),
+          o.rest.repos.getCombinedStatusForRef(params),
+          o.rest.checks.listForRef(params),
         ]);
-        const checks = withoutSupersededCancellations(runs.data.check_runs);
+        // Never credit a partial page, even if its visible checks are all green.
+        const statuses = [...combined.data.statuses];
+        const jobs = [...runs.data.check_runs];
+        for (let page = 2; statuses.length < combined.data.total_count && page <= 10; page++) {
+          const { data } = await o.rest.repos.getCombinedStatusForRef({ ...params, page });
+          if (!data.statuses.length) break;
+          statuses.push(...data.statuses);
+        }
+        for (let page = 2; jobs.length < runs.data.total_count && page <= 10; page++) {
+          const { data } = await o.rest.checks.listForRef({ ...params, page });
+          if (!data.check_runs.length) break;
+          jobs.push(...data.check_runs);
+        }
+        if (
+          new Set(statuses.map((s) => s.id)).size < combined.data.total_count ||
+          new Set(jobs.map((j) => j.id)).size < runs.data.total_count
+        )
+          return { state: "pending" as const, failed: [] };
+        const checks = withoutSupersededCancellations(jobs);
         const cancelled = checks.filter((run) => run.conclusion === "cancelled");
         const states: Array<{ name: string; state: "success" | "failure" | "pending" }> = [
-          ...combined.data.statuses.map((s) => ({
+          ...statuses.map((s) => ({
             name: s.context,
             state:
               s.state === "success"
@@ -629,21 +700,41 @@ export class GithubFactoryPort implements FactoryGithub {
                   : ("failure" as const),
           })),
           ...checks
-            .filter((run) => run.conclusion !== "cancelled")
+            .filter(
+              (run) =>
+                run.conclusion !== "cancelled" &&
+                run.conclusion !== "skipped" &&
+                run.conclusion !== "neutral",
+            )
             .map((r) => ({
               name: r.name,
               state:
                 r.status !== "completed"
                   ? ("pending" as const)
-                  : ["success", "neutral", "skipped"].includes(r.conclusion ?? "")
+                  : r.conclusion === "success"
                     ? ("success" as const)
                     : ("failure" as const),
             })),
         ];
         const failed = states.filter((s) => s.state === "failure").map((s) => s.name);
+        if (failed.length > 0) return { state: "failure" as const, failed };
+        // An optional preview cannot replace the required gate on this SHA.
+        const skippedGate = checks.some(
+          (run) =>
+            run.conclusion === "skipped" &&
+            /^quality gates$/i.test(run.name) &&
+            !checks.some(
+              (other) =>
+                other.name === run.name &&
+                other.app?.id === run.app?.id &&
+                other.id > run.id &&
+                other.status === "completed" &&
+                other.conclusion === "success",
+            ),
+        );
+        if (skippedGate) return { state: "pending" as const, failed };
         if (states.length === 0 && cancelled.length === 0)
           return { state: "none" as const, failed };
-        if (failed.length > 0) return { state: "failure" as const, failed };
         if (states.some((s) => s.state === "pending")) return { state: "pending" as const, failed };
         if (cancelled.length > 0) {
           const covered =

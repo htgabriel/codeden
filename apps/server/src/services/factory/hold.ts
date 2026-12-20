@@ -106,6 +106,14 @@ export async function holdIssue(
   if (issue.state !== "open") {
     throw conflict(`Issue #${issue.number} is closed: there is nothing to hold`, "issue_closed");
   }
+  if (
+    by === "pm" &&
+    issueHeld(issue) &&
+    !ctx.store
+      .loopOrNew(projectId, ctx.now())
+      .holds.some((h) => h.issueNumber === issue.number && h.by === "pm")
+  )
+    throw conflict("Only a person can replace this hold", "human_hold");
   await ctx.github.labelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   const record: FactoryHold = {
     issueNumber: issue.number,
@@ -115,7 +123,10 @@ export async function holdIssue(
   };
   const loop = ctx.store.loopOrNew(projectId, ctx.now());
   const others = loop.holds.filter((h) => h.issueNumber !== issue.number);
-  ctx.store.saveLoop({ ...loop, holds: [...others, record] });
+  ctx.store.saveLoop(
+    { ...loop, holds: [...others, record] },
+    { actor: by, origin: "hold", reason: req.reason ?? "hold", issue: issue.number },
+  );
   if (req.reason) {
     await comment(
       ctx,
@@ -155,12 +166,17 @@ export async function releaseIssue(
   if (!labelled && !recorded) {
     return { ...result, stage: item?.stage ?? null, message: `#${issue.number} wasn't held.` };
   }
+  if (by === "pm" && !loop.holds.some((h) => h.issueNumber === issue.number && h.by === "pm"))
+    throw conflict("Only a person can release this hold", "human_hold");
   if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   if (recorded) {
-    ctx.store.saveLoop({
-      ...loop,
-      holds: loop.holds.filter((h) => h.issueNumber !== issue.number),
-    });
+    ctx.store.saveLoop(
+      {
+        ...loop,
+        holds: loop.holds.filter((h) => h.issueNumber !== issue.number),
+      },
+      { actor: by, origin: "release", reason: req.reason ?? "release", issue: issue.number },
+    );
   }
   const parked = item && WAITING_STAGES.includes(item.stage) ? item : null;
   const released = parked && req.reason ? noteRelease(ctx, parked, by, req.reason) : item;

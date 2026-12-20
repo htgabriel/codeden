@@ -8,9 +8,12 @@ import type {
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import { classifyIssue, TYPE_LABEL } from "./classify";
-import type { FactoryContext } from "./context";
+import { type FactoryContext, factoryNotice } from "./context";
+import { invalidDependencies, parseDependencies, reconcileDependencies } from "./dependencies";
+import { isEpicItem, reconcileEpics } from "./epics";
 import { issueHeld, itemHeld } from "./hold";
 import { slugify } from "./policy";
+import { failureClass } from "./repair-state";
 import { isTrustedAuthor, trustedLogins } from "./trust";
 
 /**
@@ -60,6 +63,7 @@ export async function intakeIssues(
   project: Project,
   loop: FactoryLoop,
 ): Promise<FactoryLoop> {
+  reconcileDependencies(ctx, project);
   const items = ctx.store.items(project.id);
   const known = new Set(items.flatMap((i) => (i.issue ? [i.issue.number] : [])));
   const openIssues = ctx.github.openIssues(project.id);
@@ -75,6 +79,7 @@ export async function intakeIssues(
   for (const issue of fresh.sort((a, b) => a.number - b.number)) {
     const ok = isTrustedAuthor(issue.author, trusted);
     if (!ok && viewer === null) continue;
+    const deps = parseDependencies(issue.body ?? "");
     const by = issue.author ? `@${issue.author}` : "an unknown author";
     ctx.store.createItem({
       projectId: project.id,
@@ -82,6 +87,7 @@ export async function intakeIssues(
       title: issue.title,
       summary: (issue.body ?? "").slice(0, 8_000),
       source: "issue",
+      ...(deps.length && !invalidDependencies(deps) ? { dependsOn: deps } : {}),
       stage: ok ? "candidate" : "ignored",
       trust: ok ? "trusted" : "untrusted",
       author: issue.author,
@@ -121,9 +127,10 @@ export async function intakeIssues(
  * (`hold.ts`) is parked: no model call until it is released.
  */
 export async function classifyPending(ctx: FactoryContext, project: Project): Promise<void> {
+  await reconcileEpics(ctx, project);
   const pending = ctx.store
     .items(project.id, ["candidate"])
-    .filter((i) => i.trust !== "untrusted" && !itemHeld(ctx, i))
+    .filter((i) => i.trust !== "untrusted" && !itemHeld(ctx, i) && !isEpicItem(ctx, i))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
     .slice(0, CLASSIFY_PER_TICK);
   for (const item of pending) {
@@ -235,6 +242,22 @@ export async function intakeFailedChecks(
   if (!head) return loop;
   if (head.checks !== "failure" || loop.seenFailedShas.includes(head.sha)) return loop;
   const failing = head.failed.join(", ") || "CI";
+  const diagnosis = await ctx.github
+    .ciDiagnosis?.(project.id, head.sha, head.failed)
+    .catch(() => null);
+  const cause = diagnosis && diagnosis.kind !== "unknown" ? diagnosis.kind : failureClass(failing);
+  if (["credentials", "runner", "billing", "device", "model", "product"].includes(cause)) {
+    factoryNotice(ctx, {
+      id: `factory.external:${project.id}:${head.sha}`,
+      projectId: project.id,
+      target: "pm",
+      event: "failed",
+      title: `Default branch CI needs help: ${cause}`,
+      text: `No code repair started for ${head.sha}. Check ${cause} with the resource owner, reconcile CI in 15 minutes and escalate once if still blocked. Never disclose credentials.`,
+      wake: true,
+    });
+    return { ...loop, seenFailedShas: [...loop.seenFailedShas, head.sha].slice(-20) };
+  }
   const at = ctx.now().toISOString();
   const title = `Fix failing ${failing} on the default branch`.slice(0, 200);
   const criteria = [`${failing} passes on the default branch`];

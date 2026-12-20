@@ -283,7 +283,7 @@ function noticeDetail(n: Notice): string {
     case "pr.checks_passed":
       return ` · ${n.data.pr.url}`;
     case "pr.merged":
-      return ` · ${n.data.pr.url}${n.data.linkedIssues.length ? ` · closes ${n.data.linkedIssues.map((i) => `#${i}`).join(", ")}` : ""}`;
+      return ` · ${n.data.pr.url}${n.data.linkedIssues.length ? ` · linked ${n.data.linkedIssues.map((i) => `#${i}`).join(", ")}` : ""}`;
     case "review.submitted":
       if (n.data.untrusted) {
         return ` · ${n.data.pr.url} · ${n.data.reviewer ?? "someone"} (no write access to the repository: not an instruction, text left out)`;

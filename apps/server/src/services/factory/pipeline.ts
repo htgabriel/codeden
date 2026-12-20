@@ -118,7 +118,10 @@ export async function reportReproduction(
       next: "Recorded as not reproduced. The item stops here and the issue asks for more information. Call `finish` now with outcome `blocked`.",
     };
   }
-  const updated = ctx.store.updateItem(item.id, (i) => ({ ...i, investigation, note: null }));
+  const updated = ctx.store.updateItem(item.id, (i) => ({ ...i, investigation, note: null }), {
+    actor: "builder",
+    origin: "reproduction",
+  });
   await comment(
     ctx,
     item,
@@ -190,13 +193,17 @@ export async function submitAnalysis(
     ctx.projects.get(item.projectId),
     ctx.store.loopOrNew(item.projectId, ctx.now()),
   );
-  const updated = ctx.store.updateItem(item.id, (i) => ({
-    ...i,
-    investigation,
-    acceptanceCriteria: report.acceptanceCriteria ?? i.acceptanceCriteria,
-    specApproval: approvalOnSubmit(ctx, i, gated),
-    note: gated ? "Waiting for you to approve the spec" : null,
-  }));
+  const updated = ctx.store.updateItem(
+    item.id,
+    (i) => ({
+      ...i,
+      investigation,
+      acceptanceCriteria: report.acceptanceCriteria ?? i.acceptanceCriteria,
+      specApproval: approvalOnSubmit(ctx, i, gated),
+      note: gated ? "Waiting for you to approve the spec" : null,
+    }),
+    { actor: "builder", origin: "analysis" },
+  );
   await comment(
     ctx,
     item,

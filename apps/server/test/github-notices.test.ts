@@ -183,6 +183,25 @@ describe("GitHub notices for the PM (§8.2)", () => {
     ]);
   });
 
+  it("keeps the session issue visible after the first of two PRs with only Refs", async () => {
+    env.gh.addIssue({ title: "Two deliveries" });
+    env.addSession({
+      branch: "codeden/partial",
+      startedBy: FACTORY_STARTER,
+      issue: { number: 1, url: "https://github.com/acme/widgets/issues/1" },
+    });
+    env.gh.addPr("codeden/partial", { body: "First of two PRs. Refs #1" });
+    await env.service.syncNow(P);
+    const mark = env.events.length;
+    await env.service.mergePr(`${P}:2`, { method: "squash" });
+    const merged = deriveGithubNotices(env.events.slice(mark), session).filter(
+      (d) => d.notice.type === "pr.merged",
+    );
+    const digest = renderNotices(merged.map((d) => d.notice as Notice));
+    expect(digest).toContain("Check #1");
+    expect(digest).not.toContain("closes #1");
+  });
+
   it("notifies on pr.opened and pr.merged with linked issues", async () => {
     env.gh.addIssue({ title: "Bug" });
     await env.service.syncNow(P);

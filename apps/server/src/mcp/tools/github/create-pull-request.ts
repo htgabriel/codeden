@@ -31,6 +31,12 @@ export const createPullRequestTool = defineTool({
       .optional()
       .describe("Markdown: what changed, why, and how it was tested"),
     draft: z.boolean().optional(),
+    revalidateReport: z
+      .boolean()
+      .optional()
+      .describe(
+        "Only when authorized: retry one failed report job after a verified body-only correction on the same head.",
+      ),
     base: z.string().min(1).optional().describe("Target branch; default the session's base branch"),
     issue: z
       .int()
@@ -50,6 +56,9 @@ export const createPullRequestTool = defineTool({
     const result = await services.github.createPullRequest(sessionId, input);
     const verb = result.created ? "Opened" : "Updated";
     const commit = result.commit ? ` Committed ${result.commit.slice(0, 7)} first.` : "";
-    return `${verb} pull request #${result.number} (${result.state}) from ${result.branch} into ${result.base}: ${result.url}.${commit} Attach evidence with attach_evidence.`;
+    const retry = result.reportRetry
+      ? ` Report CI retry: ${result.reportRetry}. Verify the actual check before finishing.`
+      : "";
+    return `${verb} pull request #${result.number} (${result.state}) from ${result.branch} into ${result.base}: ${result.url}.${commit}${retry} Attach evidence with attach_evidence.`;
   },
 });

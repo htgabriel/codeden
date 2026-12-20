@@ -3,6 +3,7 @@ import {
   type GitHubRepo,
   GithubPr,
   githubPrId,
+  isFactorySession,
   type Session,
 } from "@codeden/contracts";
 import type { EventStore } from "../../events/store";
@@ -15,7 +16,9 @@ import { sessionWorkdir } from "../sessions/workdir";
 import type { GithubClient } from "./client";
 import { diffPr } from "./diff";
 import { type FetchedPr, fetchPullRequests, toGithubPr } from "./graphql";
+import { recheckReport } from "./recheck-report";
 import type { GithubStore } from "./store";
+import { assertVerificationMarkers, hasVerificationValidator } from "./verification-report";
 
 /** What `create_pull_request` asks for. */
 export interface CreatePullRequestInput {
@@ -30,6 +33,7 @@ export interface CreatePullRequestInput {
   issue?: number;
   /** Commit uncommitted changes with this message before pushing. */
   commitMessage?: string;
+  revalidateReport?: boolean;
 }
 
 export interface CreatePullRequestResult {
@@ -37,6 +41,7 @@ export interface CreatePullRequestResult {
   url: string;
   state: GithubPr["state"];
   created: boolean;
+  reportRetry?: "requested" | "not eligible" | "unavailable";
   branch: string;
   base: string;
   commit: string | null;
@@ -122,6 +127,30 @@ export async function createPullRequest(
     );
   }
 
+  const issue = input.issue ?? session.issue?.number ?? null;
+  const existing = await deps.client.run(async (octokit) => {
+    const res = await octokit.rest.pulls.list({
+      owner: repo.owner,
+      repo: repo.repo,
+      head: `${repo.owner}:${branch}`,
+      state: "open",
+      per_page: 1,
+    });
+    return res.data[0];
+  });
+  let verificationBase: string | undefined;
+  if (isFactorySession(session) || session.workKey.startsWith("factory:revert:")) {
+    const target = existing?.base.ref ?? base;
+    const sha = await deps.client.run(
+      async (api) =>
+        (await api.rest.repos.getBranch({ owner: repo.owner, repo: repo.repo, branch: target }))
+          .data.commit.sha,
+    );
+    if (await deps.client.run((api) => hasVerificationValidator(api, repo, sha))) {
+      assertVerificationMarkers(input.body);
+      verificationBase = sha;
+    }
+  }
   let commit: string | null = null;
   const runner = runnerForSession(deps, session.id);
   try {
@@ -137,6 +166,22 @@ export async function createPullRequest(
         await runner.request({ name: "git.commit", cwd, message: input.commitMessage }, 5 * 60_000)
       ).commit;
     }
+    if (verificationBase) {
+      await runner.request(
+        {
+          name: "git.verifyReport",
+          title: input.title,
+          cwd,
+          base: verificationBase,
+          body: pullRequestBody(
+            input.body ?? "",
+            input.issue ?? session.issue?.number ?? null,
+            session,
+          ),
+        },
+        35000,
+      );
+    }
     // A runner in a sandbox gets the token for this push only (§9.2); others use their own git.
     const credential = await deps.git?.credentialFor(runner, githubCloneUrl(repo.owner, repo.repo));
     await pushBranch(runner, session, cwd, branch, credential);
@@ -144,21 +189,11 @@ export async function createPullRequest(
     throw toServiceError(error);
   }
 
-  const issue = input.issue ?? session.issue?.number ?? null;
-  const existing = await deps.client.run(async (octokit) => {
-    const res = await octokit.rest.pulls.list({
-      owner: repo.owner,
-      repo: repo.repo,
-      head: `${repo.owner}:${branch}`,
-      state: "open",
-      per_page: 1,
-    });
-    return res.data[0];
-  });
+  let reportRetry: CreatePullRequestResult["reportRetry"];
   let number: number;
   if (existing) {
     number = existing.number;
-    await deps.client.run((octokit) =>
+    const updated = await deps.client.run((octokit) =>
       octokit.rest.pulls.update({
         owner: repo.owner,
         repo: repo.repo,
@@ -167,6 +202,24 @@ export async function createPullRequest(
         ...(input.body !== undefined ? { body: pullRequestBody(input.body, issue, session) } : {}),
       }),
     );
+    if (input.revalidateReport && verificationBase) {
+      const report = (s: string | null) =>
+        s?.match(/<!-- verificacao:inicio -->[\s\S]*?<!-- verificacao:fim -->/)?.[0];
+      reportRetry = "not eligible";
+      if (
+        existing.head.sha === updated.data.head.sha &&
+        report(existing.body) !== report(updated.data.body)
+      ) {
+        try {
+          const requested = await deps.client.run((api) =>
+            recheckReport(api, { owner: repo.owner, repo: repo.repo }, number, existing.head.sha),
+          );
+          if (requested) reportRetry = "requested";
+        } catch {
+          reportRetry = "unavailable";
+        }
+      }
+    }
   } else {
     const created = await deps.client.run((octokit) =>
       octokit.rest.pulls.create({
@@ -192,7 +245,16 @@ export async function createPullRequest(
         ? { number: issue, url: `https://github.com/${repo.owner}/${repo.repo}/issues/${issue}` }
         : null),
   }));
-  return { number, url: pr.url, state: pr.state, created: !existing, branch, base, commit };
+  return {
+    number,
+    url: pr.url,
+    state: pr.state,
+    created: !existing,
+    branch,
+    base,
+    commit,
+    ...(reportRetry ? { reportRetry } : {}),
+  };
 }
 
 /** Re-read one PR with GraphQL and append the events for what changed. */

@@ -7,6 +7,7 @@ import {
 } from "@codeden/contracts";
 import { errorMessage } from "../errors";
 import { type FactoryContext, factoryNotice, pauseLoop, raiseInbox } from "./context";
+import { partialScope } from "./epics";
 import type { CommitChecks } from "./github-port";
 import { stoppedSinceNudge } from "./idle";
 import { awaitingStart, awaitingStartNote } from "./late-start";
@@ -80,6 +81,19 @@ export async function advanceBuilding(
     if (item.note !== note)
       ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
     return loop;
+  }
+  // A nudge cancels AutoRetry. Leave a full tick after its reset margin,
+  // including on restart where only the durable failed turn remains.
+  if (s.status === "idle") {
+    const cause = providerFailure(ctx.repo, ctx.inbox, s);
+    if (cause?.until && Date.parse(cause.until) + 120_000 > ctx.now().getTime()) {
+      const note = `Waiting for ${s.provider} usage reset at ${cause.until} (automatic retry)`;
+      if (item.note !== note) {
+        ctx.sessions.providerFailed(s.provider, cause);
+        ctx.store.updateItem(item.id, (i) => ({ ...i, note }), { touch: false });
+      }
+      return loop;
+    }
   }
   const repair = await retryLostCiRepair(ctx, project, loop, item, s);
   if (repair) return repair;
@@ -180,9 +194,21 @@ export async function advanceWatching(
   checks?: Promise<CommitChecks>,
 ): Promise<FactoryLoop> {
   const done = (note: string | null) => {
+    const issue =
+      item.issue && item.source === "issue" && item.trust === "trusted"
+        ? ctx.github.issue(project.id, item.issue.number)
+        : null;
+    const partial =
+      issue?.state === "open" &&
+      item.pr?.state === "merged" &&
+      ctx.github.prRef(project.id, item.pr.number)?.state === "merged" &&
+      ctx.github.mergedPrClosing(project.id, issue.number)?.number !== item.pr.number
+        ? partialScope(issue, ctx.now())
+        : undefined;
     ctx.store.updateItem(item.id, (i) => ({
       ...i,
       stage: "merged",
+      ...(partial ? { epic: partial } : {}),
       note,
       finishedAt: ctx.now().toISOString(),
     }));

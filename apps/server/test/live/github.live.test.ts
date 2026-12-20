@@ -309,7 +309,7 @@ describe.skipIf(!LIVE)("live github", () => {
       await new Promise((r) => setTimeout(r, 1_500)); // two API calls per probe: go easy
       const after = (await api("GET", `/projects/${projectId}/github/issues/${issue.number}`)).body;
       const comments = ((after.recentComments ?? []) as Array<{ body: string }>).map((c) => c.body);
-      const linked = comments.some((c) => c.includes(`Resolved by #${prNumber}`));
+      const linked = comments.some((c) => c.includes(`Related PR #${prNumber} merged`));
       return linked && after.state === "closed" ? true : undefined;
     }, 60_000);
   }, 300_000);
