@@ -148,14 +148,7 @@ ${PR_FIELDS}`;
   return out;
 }
 
-const FAILED = new Set([
-  "FAILURE",
-  "TIMED_OUT",
-  "CANCELLED",
-  "ACTION_REQUIRED",
-  "STARTUP_FAILURE",
-  "ERROR",
-]);
+const FAILED = new Set(["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "ERROR"]);
 
 /** Summarise a head commit's check runs and commit statuses. */
 export function summarizeChecks(
@@ -170,9 +163,9 @@ export function summarizeChecks(
     if (c.__typename === "CheckRun") {
       const done = c.status === "COMPLETED";
       const conclusion = c.conclusion ?? null;
-      if (!done) pending++;
-      else if (conclusion && FAILED.has(conclusion)) failed++;
-      else passed++;
+      if (!done || !conclusion || conclusion === "CANCELLED") pending++;
+      else if (FAILED.has(conclusion)) failed++;
+      else if (conclusion === "SUCCESS") passed++;
       checks.push({
         name: c.name ?? "check",
         status: (c.status ?? "").toLowerCase(),
@@ -193,8 +186,23 @@ export function summarizeChecks(
       });
     }
   }
+  const aggregate = rollupState(rollup?.state, checks.length);
+  // A deployment preview can be green while the draft skipped its quality workflow.
+  // Keep the original conclusions for diagnostics; a skipped optional job alone
+  // does not block a separate successful quality check.
+  const skippedGate = checks.some(
+    (c) =>
+      c.conclusion === "skipped" &&
+      /^quality gates$/i.test(c.name) &&
+      !checks.some((other) => other.name === c.name && other.conclusion === "success"),
+  );
+  const cancelled = checks.some((c) => c.conclusion === "cancelled");
+  const inconclusive =
+    !failed &&
+    ((aggregate === "success" && (!passed || skippedGate || pending > 0)) ||
+      (aggregate === "failure" && cancelled));
   return {
-    state: rollupState(rollup?.state, checks.length),
+    state: inconclusive ? "pending" : aggregate,
     total: checks.length,
     passed,
     failed,
