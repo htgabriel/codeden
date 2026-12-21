@@ -105,6 +105,21 @@ describe("holding work out of the factory loop (#593)", () => {
       finishedAt: null,
     });
     expect(item.stop).toBeNull();
+    const stop = FactoryStop.parse({
+      sessionId: "s-1",
+      reason: "blocked",
+      by: "pm",
+      at,
+      operationalHoldAt: at,
+    });
+    roundTrip(FactoryItem, {
+      ...item,
+      operationalRelease: {
+        stop,
+        hold: { issueNumber: 12, by: "pm", at, reason: "missing export" },
+        mainSha: "a".repeat(40),
+      },
+    });
     roundTrip(FactoryItem, { ...item, stop: { sessionId: "s-1", reason: "held", by: "pm", at } });
     const loop = FactoryLoop.parse({
       projectId: "p-1",

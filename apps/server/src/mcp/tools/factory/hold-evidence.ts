@@ -7,6 +7,11 @@ import {
 } from "@codeden/contracts";
 import type { AppServices } from "../../../services/container";
 import { invalidDependencies, parseDependencies } from "../../../services/factory/dependencies";
+import {
+  ConfirmedInterruption,
+  linkedStop,
+  recoveryAllowed,
+} from "../../../services/factory/operational-stop";
 import { dependencyStop } from "../../../services/factory/stops";
 import { ToolError } from "../../define";
 import { lastAssistantMessage } from "../shared/session-items";
@@ -159,8 +164,11 @@ export async function inspectHold(
     }),
   );
   const held = issue.labels.includes(FACTORY_HOLD_LABEL);
+  const ctx = services.factory.ctx;
+  const technical = item?.stop && linkedStop(ctx, item, hold);
+  const main = technical && release ? await ctx.github.mainHead(projectId, true) : undefined;
   if (held) {
-    if (item?.stop && !dependencyStop(item))
+    if (item?.stop && !dependencyStop(item) && !technical)
       throw new ToolError("Deliberate stop. Do not change this hold by automatic reconciliation.");
     const { owner, repo } = github.githubRepo(projectId);
     const events = await github.client.run((gh) =>
@@ -182,7 +190,21 @@ export async function inspectHold(
   } else if (release) throw new ToolError("No active hold.");
   if (session && repo.rootTurnIds(session).at(-1) !== turnId)
     throw new ToolError("Builder changed during review. Inspect again.");
+  if (technical && main && (main.checks !== "success" || !main.sha))
+    throw new ToolError(
+      "Technical hold preserved: required CI on current main is not green. Scheduled review remains active.",
+    );
+  if (
+    technical &&
+    item &&
+    release &&
+    (!recoveryAllowed(ctx, ctx.projects.get(projectId), item) ||
+      pulls.some((p) => p.state === "open"))
+  )
+    throw new ToolError("Technical hold preserved: verify budget, governance and existing work.");
   const snapshot = {
+    main,
+    technical: technical || undefined,
     issue,
     hold,
     stage: item?.stage,
@@ -192,7 +214,11 @@ export async function inspectHold(
     pulls,
   };
   const evidence = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex").slice(0, 24);
-  if (input.evidence === evidence && input.reason && (release || input.condition)) return null;
+  if (input.evidence === evidence && input.reason && (release || input.condition)) {
+    if (technical && release && main && item && hold)
+      return new ConfirmedInterruption(main.sha, hold.at, item.id);
+    return null;
+  }
   const missing = [
     ...(!input.evidence ? ["evidence"] : []),
     ...(!input.reason ? ["reason"] : []),

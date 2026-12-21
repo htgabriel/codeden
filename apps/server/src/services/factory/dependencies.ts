@@ -2,6 +2,7 @@ import type { FactoryItem, Project } from "@codeden/contracts";
 import type { FactoryContext } from "./context";
 import { issueHeld } from "./hold";
 import { overItemBudget } from "./item-budget";
+import { linkedStop, parkRestart, recoveryAllowed } from "./operational-stop";
 import { unlinkedBuilderPr } from "./spec-early-pr";
 import { dependencyStop } from "./stops";
 
@@ -33,7 +34,19 @@ export function reconcileDependencies(ctx: FactoryContext, project: Project) {
     if (issue?.state !== "open") continue;
     const deps = parseDependencies(issue.body ?? "");
     if (invalidDependencies(deps)) continue;
-    if (item.stage === "failed") {
+    if (
+      item.stage === "failed" &&
+      item.operationalRelease &&
+      item.stop?.at === item.operationalRelease.stop.at
+    ) {
+      if (
+        issueHeld(issue) ||
+        !linkedStop(ctx, item, item.operationalRelease.hold) ||
+        !recoveryAllowed(ctx, project, item)
+      )
+        continue;
+      parkRestart(ctx, item);
+    } else if (item.stage === "failed") {
       if (
         !dependencyStop(item) ||
         issueHeld(issue) ||

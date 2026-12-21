@@ -75,6 +75,7 @@ import { pendingCiRecheck, settleLegacyCiNotices } from "./legacy-ci";
 import { forgetLesson, keepLessons } from "./lessons";
 import { runTick } from "./loop";
 import { MainCiReads } from "./main-ci";
+import { ConfirmedInterruption } from "./operational-stop";
 import { PrFiles } from "./overlap";
 import { reportReproduction, submitAnalysis } from "./pipeline";
 import { localDay } from "./policy";
@@ -714,6 +715,8 @@ export class FactoryService {
   ) {
     const result = await this.serialize(projectId, "PM hold review", async () => {
       const pending = await inspect();
+      if (pending instanceof ConfirmedInterruption && release)
+        return releaseIssue(this.ctx, projectId, request, "pm", pending);
       if (pending !== null) return pending;
       return release
         ? releaseIssue(this.ctx, projectId, request, "pm")
@@ -756,7 +759,7 @@ export class FactoryService {
   recordStop(
     projectId: string,
     sessionId: string,
-    stop: { reason: string; by: FactoryHoldBy } | null,
+    stop: { reason: string; by: FactoryHoldBy; operationalHoldAt?: string } | null,
   ): FactoryItem | null {
     return recordStop(this.ctx, projectId, sessionId, stop);
   }

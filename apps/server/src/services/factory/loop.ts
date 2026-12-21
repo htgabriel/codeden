@@ -11,12 +11,12 @@ import { blockedBy, issueIndex, watchBacklog } from "./backlog";
 import { budgetPaused } from "./budget-reset";
 import { archiveFinished, sweepFailedSessions } from "./cleanup";
 import { closedIssueOf, settleClosedIssues } from "./closed-issues";
-import { budgetSpend, type FactoryContext, visionOf } from "./context";
+import { budgetSpend, type FactoryContext, raiseInbox, visionOf } from "./context";
 import { dependencyProblem } from "./dependencies";
 import { advanceDrain } from "./drain";
 import { isEpicItem } from "./epics";
 import { fileDueFollowUps } from "./follow-ups";
-import { itemHeld, reviewHolds, settleHolds } from "./hold";
+import { issueHeld, itemHeld, reviewHolds, settleHolds } from "./hold";
 import { advanceInFlight } from "./in-flight";
 import { classifyPending, intakeFailedChecks, intakeIssues } from "./intake";
 import { enforceItemBudgets } from "./item-budget";
@@ -285,11 +285,14 @@ async function assignAgents(
       );
       continue;
     }
-    if (item.dependsOn?.length) {
-      const head = await ctx.mainCi.head(ctx.github, project.id);
+    if (item.dependsOn?.length || item.operationalRelease) {
+      const head = item.operationalRelease
+        ? await ctx.github.mainHead(project.id, true).catch(() => null)
+        : await ctx.mainCi.head(ctx.github, project.id);
       if (
         !head ||
-        (head.checks !== "success" && !(!loop.tuning.requireCi && head.checks === "none"))
+        (head.checks !== "success" &&
+          !(!item.operationalRelease && !loop.tuning.requireCi && head.checks === "none"))
       ) {
         scheduleNote(
           ctx,
@@ -345,6 +348,33 @@ async function startBuilder(
   const { provider } = choice;
   try {
     const lessons = await briefLessons(ctx, item);
+    if (item.operationalRelease && item.issue) {
+      const issue = ctx.github.liveIssue
+        ? await ctx.github.liveIssue(project.id, item.issue.number)
+        : ctx.github.issue(project.id, item.issue.number);
+      if (
+        issue?.state !== "open" ||
+        issueHeld(issue) ||
+        ctx.store.item(item.id)?.stage !== "backlog"
+      )
+        return false;
+      const head = await ctx.github.mainHead(project.id, true);
+      if (head.checks !== "success") return false;
+      if (head.sha !== item.operationalRelease.mainSha) {
+        const id = `release-head-${item.id}-${item.operationalRelease.hold.at}`;
+        if (!ctx.inbox.find(id))
+          raiseInbox(ctx, {
+            id,
+            kind: "run_failed",
+            projectId: project.id,
+            notify: "needs_you",
+            priority: "high",
+            title: `Review changed base for #${item.issue.number}`,
+            body: "Main moved after technical release. Recheck the original hold condition before starting.",
+          });
+        return false;
+      }
+    }
     const res = await ctx.sessions.startBuilder(item, vision, choice, lessons);
     if (res.status === "conflict") {
       const other = res.existing.map((w) => w.workKey).join(", ");
@@ -360,6 +390,7 @@ async function startBuilder(
       ...i,
       stage: "building",
       builderSessionId: res.sessionId,
+      operationalRelease: undefined,
       builderProvider: session?.provider ?? (provider === "auto" ? null : provider),
       note: null,
     }));

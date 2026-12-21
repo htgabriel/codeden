@@ -197,12 +197,22 @@ export async function readRequiredCiBlocker(
     )
   )
     return "Could not verify the source of classic GitHub required checks";
-  const configured = localRequiredCheck(repo, pr.baseRefName);
+  return branchCiBlocker(client, repo, pr.baseRefName, head, classic);
+}
+
+export async function branchCiBlocker(
+  client: GithubClient,
+  repo: Repo,
+  branch: string,
+  head: string,
+  classic: NonNullable<ProtectedPull["baseRef"]>["branchProtectionRule"],
+) {
+  const configured = localRequiredCheck(repo, branch);
   return client.run(async (gh) => {
     const rules = await gh
       .paginate("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
         ...repo,
-        branch: pr.baseRefName,
+        branch,
         per_page: 100,
       })
       .catch((error: unknown) => {

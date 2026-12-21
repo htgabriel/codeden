@@ -41,7 +41,7 @@ export const factoryHoldIssue = defineTool({
 export const factoryReleaseIssue = defineTool({
   name: "factory_release_issue",
   description:
-    "Release only your own resolved operational hold. Never release human or external holds. Release does not restart a failed item. First inspect with issueNumber. Review live evidence and applicable documents. To confirm pass the returned token in the evidence argument and give a reason. inspection_only means no change. Check held before reporting success. Stale evidence cannot change a hold.",
+    "Release only your own resolved operational hold. Never release human or external holds. Release of a linked technical interruption queues its blocked builder through normal gates. Do not retry separately. Other failed items stay failed. First inspect with issueNumber. Review live evidence and applicable documents. To confirm pass the returned token in the evidence argument and give a reason. inspection_only means no change. Check held before reporting success. Stale evidence cannot change a hold.",
   roles: ["pm"],
   scope: "project",
   alwaysLoad: true,

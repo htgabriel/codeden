@@ -15,6 +15,12 @@ import {
 import { conflict, errorMessage, notFound } from "../errors";
 import { type FactoryContext, factoryNotice, raiseInbox } from "./context";
 import { diagnose } from "./epic-recovery";
+import {
+  type ConfirmedInterruption,
+  linkedStop,
+  parkRestart,
+  recoveryAllowed,
+} from "./operational-stop";
 import { dependencyStop } from "./stops";
 import { ACTIVE_STAGES, WAITING_STAGES } from "./store";
 
@@ -123,6 +129,12 @@ export async function holdIssue(
         .loopOrNew(projectId, ctx.now())
         .holds.find((h) => h.issueNumber === issue.number && h.by === "pm")
     : undefined;
+  if (
+    previous &&
+    itemOf(ctx, projectId, issue.number)?.stop &&
+    (previous.reason !== req.reason || previous.condition !== req.condition)
+  )
+    throw conflict("Cannot replace the cause of a stopped hold", "human_hold");
   const record: FactoryHold = {
     ...(by === "pm"
       ? {
@@ -154,6 +166,9 @@ export async function holdIssue(
   return {
     issueNumber: issue.number,
     held: true,
+    ...(record.by === "pm" && record.condition && item?.stage === "building"
+      ? { operationalHoldAt: record.at }
+      : {}),
     itemId: item?.id ?? null,
     stage: item?.stage ?? null,
     message: heldMessage(issue.number, item),
@@ -170,21 +185,48 @@ export async function releaseIssue(
   projectId: string,
   req: FactoryReleaseRequest,
   by: FactoryHoldBy,
+  confirmed?: ConfirmedInterruption,
 ): Promise<FactoryHoldResult> {
   const issue = knownIssue(ctx, projectId, req.issueNumber);
   const loop = ctx.store.loopOrNew(projectId, ctx.now());
   const recorded = loop.holds.some((h) => h.issueNumber === issue.number);
   const labelled = issue.labels.includes(FACTORY_HOLD_LABEL);
-  const item = itemOf(ctx, projectId, issue.number);
+  let item = itemOf(ctx, projectId, issue.number);
   const result = { issueNumber: issue.number, held: false, itemId: item?.id ?? null };
   if (!labelled && !recorded) {
     return { ...result, stage: item?.stage ?? null, message: `#${issue.number} wasn't held.` };
   }
   if (by === "pm" && !loop.holds.some((h) => h.issueNumber === issue.number && h.by === "pm"))
     throw conflict("Only a person can release this hold", "human_hold");
-  if (by === "pm" && item?.stop && !dependencyStop(item))
-    throw conflict("Deliberate stop requires human review", "human_hold");
-  if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
+  if (by === "pm" && item?.stop && !dependencyStop(item)) {
+    const hold = loop.holds.find((h) => h.issueNumber === issue.number);
+    if (
+      !confirmed ||
+      !labelled ||
+      !hold ||
+      confirmed.holdAt !== hold.at ||
+      confirmed.itemId !== item.id
+    )
+      throw conflict("Deliberate stop requires human review", "human_hold");
+    if (!linkedStop(ctx, item, hold) || !recoveryAllowed(ctx, ctx.projects.get(projectId), item))
+      throw conflict("Interruption no longer eligible", "human_hold");
+    const stop = item.stop;
+    item = ctx.store.updateItem(
+      item.id,
+      (i) => ({ ...i, operationalRelease: { hold, stop, mainSha: confirmed.mainSha } }),
+      { touch: false, actor: "pm", origin: "release-confirmed" },
+    );
+  }
+  try {
+    if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
+  } catch (error) {
+    if (confirmed && item)
+      ctx.store.updateItem(item.id, (i) => ({ ...i, operationalRelease: undefined }), {
+        touch: false,
+      });
+    throw error;
+  }
+  if (confirmed && item) item = parkRestart(ctx, ctx.store.item(item.id) ?? item);
   if (recorded) {
     ctx.store.saveLoop(
       {
@@ -247,7 +289,7 @@ function heldMessage(number: number, item: FactoryItem | undefined): string {
     return `Held: #${number} is parked in the queue (not classified or started) until it is released.`;
   }
   if (ACTIVE_STAGES.includes(item.stage)) {
-    return `Held, but #${number} is already in progress (${item.stage}), so it carries on. To stop it, call stop_session on its session with a reason: that is recorded as your stop, not a failure.`;
+    return `Held, but #${number} is already in progress (${item.stage}), so it carries on. For a technically blocked builder only, call stop_session with the returned operationalHoldAt and a reason. Omit the link for a deliberate stop.`;
   }
   return `Held: #${number} is ${item.stage}; if it runs again, it waits in the queue until it is released.`;
 }
@@ -296,9 +338,17 @@ export function reviewHolds(ctx: FactoryContext, project: Project, loop: Factory
   const holds = loop.holds.map((h): FactoryHold => {
     if (h.by !== "pm" || h.review?.escalatedAt) return h;
     const item = itemOf(ctx, project.id, h.issueNumber);
-    // A deliberate stop has a recorded owner and decision. Only explicit dependency stops resume.
-    if (item?.stop && !dependencyStop(item)) return h;
-    const r = h.review;
+    const technical = !!item?.stop && linkedStop(ctx, item, h);
+    if (item?.stop && !dependencyStop(item) && !technical) return h;
+    // A previously skipped interruption may already be past the original deadline.
+    // Give its first actual notice a bounded window, never reset a consumed attempt.
+    const r =
+      technical &&
+      h.review?.attempts === 0 &&
+      !h.review.recoveredAt &&
+      Date.parse(h.review.nextAt) <= now.getTime()
+        ? { ...h.review, recoveredAt: stamp }
+        : h.review;
     if (!r) return { ...h, review: schedule(now, interval + (legacy++ % 10) * 60_000) };
     if (Date.parse(r.nextAt) > now.getTime()) return h;
     const issue = ctx.github.issue(project.id, h.issueNumber);
@@ -310,7 +360,7 @@ export function reviewHolds(ctx: FactoryContext, project: Project, loop: Factory
     if (
       r.attempts >= 2 ||
       status.terminal ||
-      now.getTime() - Date.parse(r.startedAt) >= 4 * interval
+      now.getTime() - Date.parse(r.recoveredAt ?? r.startedAt) >= 4 * interval
     ) {
       const body = `${reason} PM review unresolved after ${r.attempts} requests (${status.receipt}, ${status.reason}). Inspect current evidence and assign the next action. Hold preserved.`;
       raiseInbox(ctx, {
@@ -334,7 +384,7 @@ export function reviewHolds(ctx: FactoryContext, project: Project, loop: Factory
       });
       return { ...h, review: { ...r, noticeId: undefined, escalatedAt: stamp } };
     }
-    if (status.wait) return h;
+    if (status.wait) return { ...h, review: r };
     const noticeId = `${id}-${r.attempts + 1}`;
     factoryNotice(ctx, {
       id: noticeId,
@@ -342,7 +392,7 @@ export function reviewHolds(ctx: FactoryContext, project: Project, loop: Factory
       target: "pm",
       event: "triage_needed",
       title,
-      text: `${title} from ${h.at}. Historical reason only: ${reason} Inspect with factory_release_issue before deciding. inspection_only is not a CI rejection. If resolved, confirm with the returned evidence field and reason. Check held before reporting success. Reconcile latest evidence, stage documents, approvals and dependencies. Release only your own resolved technical hold. Protect deliberate stops, human and external holds. Record decision and route remaining work. Do not poll.`,
+      text: `${title} from ${h.at}. ${technical ? "This is a verified technical interruption tied to your operational hold. Inspect current main and release through factory_release_issue only if resolved. Release requeues the builder automatically. Do not retry separately." : ""} Historical reason only: ${reason} Inspect with factory_release_issue before deciding. inspection_only is not a CI rejection. If resolved, confirm with the returned evidence field and reason. Check held before reporting success. Reconcile latest evidence, stage documents, approvals and dependencies. Release only your own resolved technical hold. Protect deliberate stops, human and external holds. Record decision and route remaining work. Do not poll.`,
     });
     return {
       ...h,

@@ -182,16 +182,27 @@ export const stopSession = defineTool({
   alwaysLoad: true,
   input: z.object({
     sessionId: z.string().min(1),
+    operationalHoldAt: z.iso
+      .datetime()
+      .optional()
+      .describe(
+        "Only for a blocked builder parked for a technical PM hold: pass the operationalHoldAt returned by factory_hold_issue. Omit for any deliberate stop.",
+      ),
     reason: z.string().max(FACTORY_HOLD_REASON_MAX).optional(),
   }),
-  handler: async ({ sessionId, reason }, { services, projectId }) => {
+  handler: async ({ sessionId, reason, operationalHoldAt }, { services, projectId }) => {
     const session = agentSessionOf(services, sessionId, projectId);
     if (ENDED.has(session.status))
       throw new ToolError(`Session ${session.id} already ${session.status}`);
     // Recorded before the stop, so the loop never sees the stopped session without it.
     const why = reason?.trim();
+    if (operationalHoldAt && !why) throw new ToolError("A linked interruption needs a reason");
     const item = why
-      ? services.factory.recordStop(projectId, session.id, { reason: why, by: "pm" })
+      ? services.factory.recordStop(projectId, session.id, {
+          reason: why,
+          by: "pm",
+          operationalHoldAt,
+        })
       : null;
     let stopped: Awaited<ReturnType<typeof services.sessions.stop>>;
     try {

@@ -141,7 +141,7 @@ function stale(key: string): boolean {
 /**
  * Send a stopped item's open PR back to a fresh review (no new build, the same PR). The earlier
  * reviewer is let go (archived once idle); the next one reviews the PR's current head in a clean
- * worktree. `retry`: a person or the PM asked, so the revise rounds start afresh; otherwise
+ * worktree. `retry`: only a personal retry renews the revise allowance; otherwise
  * (`autoHead`) the loop did, once for that head.
  */
 export function resumeReview(
@@ -160,9 +160,9 @@ export function resumeReview(
       review: null,
       // A fresh review: reviewed or not is decided again, from the settings now.
       agentReview: null,
-      attempts: opts.retry ? 0 : i.attempts,
-      // A retry is a person's (or the PM's) call to spend more: the per-item cap counts afresh.
-      itemBudgetSince: opts.retry ? at : i.itemBudgetSince,
+      attempts: opts.retry && opts.actor !== "pm" ? 0 : i.attempts,
+      // Only an explicit human retry authorizes a new spend window.
+      itemBudgetSince: opts.retry && opts.actor !== "pm" ? at : i.itemBudgetSince,
       reviewerSessionId: null,
       reviewerProvider: null,
       reviewerNote: null,

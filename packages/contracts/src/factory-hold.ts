@@ -36,6 +36,8 @@ export const FactoryHold = z.object({
   review: z
     .object({
       startedAt: Timestamp,
+      /** First actual recovery window after previously skipped checks. */
+      recoveredAt: Timestamp.optional(),
       nextAt: Timestamp,
       attempts: z.int().min(0).max(2),
       noticeId: z.string().optional(),
@@ -76,6 +78,8 @@ export type FactoryReleaseRequest = z.infer<typeof FactoryReleaseRequest>;
  * work item if the factory has one (and that item's stage), and what happens next, in words.
  */
 export const FactoryHoldResult = z.object({
+  /** Identity of the PM hold to pass when parking its blocked builder. */
+  operationalHoldAt: Timestamp.optional(),
   issueNumber: z.int().positive(),
   held: z.boolean(),
   itemId: Id.nullable(),
@@ -119,6 +123,8 @@ export type FactoryHeldIssue = z.infer<typeof FactoryHeldIssue>;
  * towards the pause after failures in a row. Retry clears it.
  */
 export const FactoryStop = z.object({
+  /** Explicit PM technical interruption. Null denotes a deliberate stop, absent is legacy. */
+  operationalHoldAt: Timestamp.nullable().optional(),
   /** The builder or reviewer session that was stopped. */
   sessionId: Id,
   reason: z.string().min(1).max(FACTORY_HOLD_REASON_MAX),

@@ -345,6 +345,10 @@ export const FactoryItem = z.object({
    * Null when nobody stopped it that way; Retry clears it.
    */
   stop: FactoryStop.nullable().default(null),
+  /** Most recent evidence-confirmed restart. Preserves provenance while queued. */
+  operationalRelease: z
+    .object({ hold: FactoryHold, stop: FactoryStop, mainSha: z.string().min(1) })
+    .optional(),
   /** Why it failed or was escalated: its own work, the infrastructure, or stuck until a person looks (see `FactoryFailureKind`). */
   failureKind: FactoryFailureKind.nullable().default(null),
   /**

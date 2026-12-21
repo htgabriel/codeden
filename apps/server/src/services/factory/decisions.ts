@@ -13,7 +13,9 @@ import { badRequest, conflict, notFound } from "../errors";
 import { reviewedHead, verdictHead, withVerdictHead } from "./approval";
 import { sessionsToArchive } from "./cleanup";
 import type { FactoryContext } from "./context";
+import { itemHeld } from "./hold";
 import { announceType } from "./intake";
+import { overItemBudget } from "./item-budget";
 import type { KeptLessons } from "./lessons";
 import { closeInboxFor } from "./merge";
 import { ownedPr } from "./pr-status";
@@ -130,6 +132,11 @@ export function retry(
   by: DecidedBy = "user",
 ): FactoryItem {
   let item = projectItem(ctx, projectId, itemId);
+  if (
+    by === "pm" &&
+    (item.stop || itemHeld(ctx, item) || overItemBudget(ctx, ctx.projects.get(projectId), item))
+  )
+    throw conflict("Retry cannot override a stop, hold or item budget", "human_hold");
   // Stopped before the building step linked its builder's open PR (#686): that PR is the item's,
   // so the retry re-reviews it (or, as a rebuild, closes it once the new one is open).
   const unlinked = stoppedRetry(item) ? unlinkedBuilderPr(ctx, item) : null;
@@ -164,9 +171,9 @@ export function retry(
       // From the first step: a fresh analysis, and a fresh approval of its spec when that is on.
       investigation: null,
       specApproval: null,
-      attempts: 0,
-      // A retry is a call to spend more: the per-item cap counts afresh (its cost still shows all).
-      itemBudgetSince: ctx.now().toISOString(),
+      attempts: by === "pm" ? i.attempts : 0,
+      // Only a person can authorize a fresh per-item allowance.
+      itemBudgetSince: by === "pm" ? i.itemBudgetSince : ctx.now().toISOString(),
       review: null,
       // Reviewed or not is decided again when the new attempt reaches review.
       agentReview: null,
@@ -183,6 +190,7 @@ export function retry(
       reason: null,
       failureKind: null,
       stop: null,
+      operationalRelease: undefined,
       note: "Retried",
       sessionsArchivedAt: null,
       earlierSessionIds: [...new Set([...i.earlierSessionIds, ...earlier])],

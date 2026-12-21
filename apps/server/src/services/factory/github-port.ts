@@ -15,7 +15,7 @@ import { GithubRateLimitError } from "../github/client";
 import { EVIDENCE_HEADING } from "../github/evidence";
 import type { GithubService } from "../github/github-service";
 import { authorAssociation } from "../github/graphql";
-import { readRequiredCiBlocker } from "../github/required-ci";
+import { branchCiBlocker, readRequiredCiBlocker } from "../github/required-ci";
 import { type ReviewThread, readReviewThreads } from "../github/review-threads";
 import { reviewerThreadContext } from "../github/verified-review-threads";
 import { withoutSupersededCancellations } from "./check-runs";
@@ -144,6 +144,7 @@ export interface FactoryGithub {
   openIssues(projectId: string): GithubIssue[];
   /** One issue from the projection (open or closed); null when it was never synced. */
   issue(projectId: string, number: number): GithubIssue | null;
+  liveIssue?(projectId: string, number: number): Promise<GithubIssue>;
   /** A PR as last synced (projection, no API call); null when unknown. */
   prRef(projectId: string, number: number): GitHubPrRef | null;
   /**
@@ -187,7 +188,7 @@ export interface FactoryGithub {
   /** Names of the checks that failed on a commit (CI on the default branch after a merge). */
   failedChecks(projectId: string, sha: string): Promise<string[]>;
   /** Head of the default branch and its CI state. */
-  mainHead(projectId: string): Promise<MainHead>;
+  mainHead(projectId: string, verifyRequired?: boolean): Promise<MainHead>;
   /**
    * The default branch's head as it was at `at` (its newest commit then) and that commit's CI
    * now; null when the branch had no commit by then.
@@ -358,6 +359,9 @@ export class GithubFactoryPort implements FactoryGithub {
     return this.github.data.issues(projectId, "open", 200);
   }
 
+  async liveIssue(projectId: string, number: number) {
+    return this.github.getIssue(projectId, number);
+  }
   issue(projectId: string, number: number): GithubIssue | null {
     return this.github.data.issue(projectId, number) ?? null;
   }
@@ -537,7 +541,7 @@ export class GithubFactoryPort implements FactoryGithub {
     return (await this.checksFor(projectId, sha)).failed;
   }
 
-  async mainHead(projectId: string) {
+  async mainHead(projectId: string, verifyRequired = false) {
     const repo = this.github.githubRepo(projectId);
     const branch = await this.github.client.run(
       async (o) =>
@@ -550,6 +554,28 @@ export class GithubFactoryPort implements FactoryGithub {
         ).data,
     );
     const { state, failed } = await this.checksFor(projectId, branch.commit.sha);
+    if (verifyRequired && state === "success") {
+      const checks = branch.protection?.required_status_checks;
+      const contexts = checks?.contexts ?? [];
+      const blocker = await branchCiBlocker(
+        this.github.client,
+        { owner: repo.owner, repo: repo.repo },
+        repo.defaultBranch,
+        branch.commit.sha,
+        contexts.length
+          ? {
+              requiresStatusChecks: true,
+              requiredStatusCheckContexts: contexts,
+              requiredStatusChecks:
+                checks?.checks?.map((c) => ({
+                  context: c.context,
+                  app: c.app_id && c.app_id > 0 ? { databaseId: c.app_id } : null,
+                })) ?? null,
+            }
+          : null,
+      );
+      if (blocker) return { sha: branch.commit.sha, checks: "pending" as const, failed };
+    }
     return { sha: branch.commit.sha, checks: state, failed };
   }
 

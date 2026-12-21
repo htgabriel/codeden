@@ -5,6 +5,7 @@ import {
   type FactoryLoop,
   factoryStopReason,
 } from "@codeden/contracts";
+import { conflict } from "../errors";
 import type { FactoryContext } from "./context";
 import { failItem } from "./outcomes";
 
@@ -32,19 +33,55 @@ export function recordStop(
   ctx: FactoryContext,
   projectId: string,
   sessionId: string,
-  stop: { reason: string; by: FactoryHoldBy } | null,
+  stop: { reason: string; by: FactoryHoldBy; operationalHoldAt?: string } | null,
 ): FactoryItem | null {
   const item = ctx.store.itemForSession(projectId, sessionId);
   if (!item || item.source === "revert") return null;
   if (!stop) {
-    if (item.stop?.sessionId !== sessionId) return item;
+    if (item.stop?.sessionId !== sessionId || item.stop.by !== "pm") return item;
     return ctx.store.updateItem(item.id, (i) => ({ ...i, stop: null }), { touch: false });
   }
   if (!STOPPABLE.includes(item.stage)) return null;
+  if (stop.by === "pm" && item.stop)
+    throw conflict("A recorded stop cannot be replaced", "human_hold");
+  if (stop.operationalHoldAt) {
+    const hold = ctx.store.loop(projectId)?.holds.find((h) => h.issueNumber === item.issue?.number);
+    const session = ctx.repo.find(sessionId)?.session;
+    if (
+      stop.by !== "pm" ||
+      hold?.by !== "pm" ||
+      !hold.condition ||
+      hold.at !== stop.operationalHoldAt ||
+      item.stage !== "building" ||
+      item.builderSessionId !== sessionId ||
+      session?.status !== "idle" ||
+      session.workKey !== item.workKey ||
+      item.trust !== "trusted" ||
+      item.pr ||
+      session.pr ||
+      item.source !== "issue" ||
+      item.reviewerSessionId ||
+      session.result?.outcome !== "blocked" ||
+      session.result.at > hold.at ||
+      session.result.changedFiles?.length !== 0 ||
+      !session.result.turnId ||
+      ctx.repo.rootTurnIds(session).at(-1) !== session.result.turnId
+    )
+      throw conflict("Not a blocked builder for this operational hold", "human_hold");
+  }
   const at = ctx.now().toISOString();
   return ctx.store.updateItem(
     item.id,
-    (i) => ({ ...i, stop: { sessionId, reason: stop.reason, by: stop.by, at } }),
+    (i) => ({
+      ...i,
+      stop: {
+        sessionId,
+        reason: stop.reason,
+        by: stop.by,
+        at,
+        operationalHoldAt: stop.operationalHoldAt ?? null,
+      },
+    }),
     { touch: false },
   );
 }
@@ -81,6 +118,8 @@ export function dependencyStop(item: FactoryItem) {
   return (
     item.stop?.by === "pm" &&
     endedByStop(item) &&
+    item.stop.operationalHoldAt === undefined &&
+    (item.dependsOn ?? []).includes(Number(item.stop.reason.match(/#(\d+)/)?.[1])) &&
     /^(?:depends on|depende de) #\d+\.?$/i.test(item.stop.reason)
   );
 }
