@@ -1,6 +1,7 @@
 import {
   formalReviewRepository,
   hasFormalReview,
+  latestFormalReview,
   submitFormalReview,
 } from "../factory/formal-review";
 import type { FactoryStore } from "../factory/store";
@@ -8,6 +9,8 @@ import type { GithubService } from "../github/github-service";
 import type { OneShotPort } from "../utility";
 import { REVIEW_SYSTEM, type RequestedPr, RequestedReview } from "./requested-review";
 import { verifiedPng } from "./requested-review-design";
+
+import { reconsideration } from "./review-reconsideration";
 
 function exactRepos(value: string | undefined): Set<string> {
   return new Set(
@@ -84,6 +87,14 @@ export function githubRequestedReview(
       github.client.run((client) =>
         hasFormalReview(client, repoOf(pr), pr.number, pr.head ?? "", login, draft),
       ),
+    reconsider: (pr, login, author) =>
+      github.client.run(async (client) => {
+        const repo = repoOf(pr);
+        const prior = await latestFormalReview(client, repo, pr.number, pr.head ?? "", login);
+        return prior && pr.head
+          ? reconsideration(client, repo, pr.number, pr.head, login, author, prior)
+          : undefined;
+      }),
     loadPng: (pr, sha) =>
       github.client.run(async (client) => {
         const { data } = await client.rest.git.getBlob({ ...repoOf(pr), file_sha: sha });
@@ -111,11 +122,12 @@ export function githubRequestedReview(
         timeoutMs: 120_000,
       });
     },
-    publish: async (pr, base, verdict, draft) => {
+    publish: async (pr, base, verdict, draft, renewed) => {
       const client = await github.reviewerOctokit();
       await submitFormalReview(client, repoOf(pr), pr.number, pr.head ?? "", verdict, {
         requestedAtBase: base,
         draftFeedback: draft,
+        reconsider: renewed,
       });
     },
   });

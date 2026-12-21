@@ -14,7 +14,7 @@ export function formalReviewRepository(repo: Repo): boolean {
 const draftMarker = "<!-- codeden-requested-draft-review -->";
 const formalStates = ["APPROVED", "CHANGES_REQUESTED", "DISMISSED"];
 
-async function latestFormalReview(
+export async function latestFormalReview(
   client: Octokit,
   repo: Repo,
   number: number,
@@ -70,7 +70,11 @@ export async function submitFormalReview(
   number: number,
   sha: string,
   verdict: ReviewVerdict,
-  options?: { requestedAtBase: string; draftFeedback?: boolean },
+  options?: {
+    requestedAtBase: string;
+    draftFeedback?: boolean;
+    reconsider?: { previousId: number; requestId: number };
+  },
 ): Promise<void> {
   checkApproval(verdict);
   const reviewer = process.env.CODEDEN_FORMAL_REVIEW_LOGIN?.trim().toLowerCase();
@@ -108,14 +112,22 @@ export async function submitFormalReview(
     event === "COMMENT" ? "COMMENTED" : event === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED";
   // Re-read after a network failure or restart before sending anything again.
   const last = await latestFormalReview(client, repo, number, sha, login, options?.draftFeedback);
-  if (options && last) return;
+  const renewed = options?.reconsider;
+  if (renewed) {
+    if (
+      options?.draftFeedback ||
+      last?.id !== renewed.previousId ||
+      last?.state !== "CHANGES_REQUESTED"
+    )
+      throw new Error("Prior blocking review changed");
+  } else if (options && last) return;
   const resolveVerified = async () => {
     // Request-only reviews lack verified prior-thread context and must not resolve threads.
     if (!options && event === "APPROVE" && verdict.verifiedThreads?.length)
       await resolveVerifiedReviewThreads(client, repo, number, sha, login, verdict.verifiedThreads);
   };
-  if (last?.state === state) return resolveVerified();
-  if (last?.state === "DISMISSED" || (last && event === "APPROVE"))
+  if (!renewed && last?.state === state) return resolveVerified();
+  if (last?.state === "DISMISSED" || (!renewed && last && event === "APPROVE"))
     throw new Error("An existing review on this commit needs a human decision");
 
   // GitHub keeps blocking findings on the changed lines; don't duplicate them in the summary.
@@ -132,6 +144,9 @@ export async function submitFormalReview(
     ...(event === "COMMENT" ? [draftMarker] : []),
     `**${event === "COMMENT" ? "Rascunho · " : ""}${label}** · \`${sha.slice(0, 7)}\``,
     verdict.summary.trim(),
+    ...(renewed
+      ? [`Reavaliação do parecer #${renewed.previousId} · pedido ${renewed.requestId}`]
+      : []),
     ...(event === "COMMENT" ? ["Feedback de rascunho, sem aprovação de merge."] : []),
   ];
   const draftBlockers =

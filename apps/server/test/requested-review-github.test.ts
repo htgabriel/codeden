@@ -96,11 +96,24 @@ it.each([
     ];
     const sent: { body: object; credential: string | null }[] = [];
     const prior: object[] = [];
-    const reviewState = verdict === "approve" ? "APPROVED" : "CHANGES_REQUESTED";
+    const timeline: object[] = [];
+    const issue = `/repos/htgabriel/${repoName}/issues/42/timeline`;
+
     const compare = `/repos/htgabriel/${repoName}/compare/${base}...${head}`;
     const githubFetch = vi.fn(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       const url = new URL(String(input));
-      const path = url.pathname;
+      const path = decodeURIComponent(url.pathname);
+      if (path === issue) return Response.json(timeline);
+      if (path === `/repos/htgabriel/${repoName}/pulls/42/comments`) return Response.json([]);
+      if (path === `/repos/htgabriel/${repoName}/contents/scripts/rule.mjs`) {
+        expect(url.searchParams.get("ref")).toBe(head);
+        return Response.json({
+          type: "file",
+          size: 28,
+          encoding: "base64",
+          content: Buffer.from("line 1\nreviewed rule\nline 3").toString("base64"),
+        });
+      }
       if (path === "/user") return Response.json({ login });
       if (path === compare) return Response.json({ files });
       if (path === `/repos/htgabriel/${repoName}/pulls/42`)
@@ -115,7 +128,12 @@ it.each([
         });
       if (path === `/repos/htgabriel/${repoName}/pulls/42/reviews`) {
         if (init?.method === "POST") {
-          const published = { user: { login }, state: reviewState, commit_id: head };
+          const published = {
+            user: { login },
+            state:
+              JSON.parse(String(init.body)).event === "APPROVE" ? "APPROVED" : "CHANGES_REQUESTED",
+            commit_id: head,
+          };
           sent.push({
             body: JSON.parse(String(init.body)),
             credential: new Headers(init.headers).get("authorization"),
@@ -230,5 +248,49 @@ it.each([
         credential: "token review-only-token",
       },
     ]);
+    if (verdict !== "request_changes") return;
+    // Same SHA, but only a new request from the author plus fresh evidence permits reassessment.
+    prior[0] = {
+      id: 7,
+      user: { login },
+      state: "CHANGES_REQUESTED",
+      commit_id: head,
+      submitted_at: "2026-12-21T02:21:10Z",
+      body: "Prior finding",
+    };
+    const renewal = {
+      id: 8,
+      event: "review_requested",
+      actor: { login: "manual-author" },
+      requested_reviewer: { login },
+      created_at: "2026-12-21T02:27:00Z",
+    };
+    timeline.push(renewal);
+    expect(await service.request(pr, request.reviewers)).toBe("ignored");
+    timeline.push({
+      event: "commented",
+      id: 9,
+      user: { login: "manual-author" },
+      created_at: "2026-12-21T02:26:00Z",
+      updated_at: "2026-12-21T02:26:00Z",
+      body: `See https://github.com/htgabriel/FutJa/blob/${head}/scripts/rule.mjs#L2-L2`,
+    });
+    timeline[0] = { ...renewal, created_at: "2026-12-21T02:20:00Z" };
+    expect(await service.request(pr, request.reviewers)).toBe("ignored");
+    timeline[0] = renewal;
+    oneShot.mockResolvedValueOnce(
+      JSON.stringify({
+        verdict: "approve",
+        summary: "Reassessed",
+        vision: { aligned: true },
+        tests: { adequate: true },
+        security: { concerns: [] },
+      }),
+    );
+    expect(await service.request(pr, request.reviewers)).toBe("published");
+    expect(oneShot.mock.calls[1]?.[1].prompt).toContain("reviewed rule");
+    expect(sent[1]?.body).toMatchObject({ event: "APPROVE", commit_id: head });
+    expect(await service.request(pr, request.reviewers)).toBe("ignored");
+    expect(sent).toHaveLength(2);
   },
 );
