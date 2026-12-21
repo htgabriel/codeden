@@ -28,7 +28,7 @@ fragment PrFields on PullRequest {
     } } } } }
   }
   reviews(last: 20) { nodes { id author { login } authorAssociation state body submittedAt url } }
-  reviewRequests(first: 20) { nodes { requestedReviewer {
+  reviewRequests(first: 20) { nodes { id requestedReviewer {
     __typename
     ... on User { login }
     ... on Bot { login }
@@ -88,6 +88,7 @@ export interface GqlPullRequest {
   };
   reviewRequests?: {
     nodes: Array<{
+      id?: string;
       requestedReviewer: { __typename: string; login?: string; combinedSlug?: string } | null;
     } | null>;
   } | null;

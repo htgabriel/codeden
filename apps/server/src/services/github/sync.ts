@@ -53,6 +53,8 @@ const SINCE_OVERLAP_MS = 2 * 60_000;
  */
 export class GithubSync {
   private timer: NodeJS.Timeout | undefined;
+  // Only compare IDs observed in this process. A cold start must never replay old assignments.
+  private readonly requestIds = new Map<string, Map<string, string>>();
   private readonly schedules = new Map<string, Schedule>();
   private readonly running = new Map<string, Promise<void>>();
 
@@ -237,6 +239,9 @@ export class GithubSync {
     // On GitHub's clock when possible: items created after this are new, not imported.
     state.baselineAt = state.since ?? new Date(this.now()).toISOString();
     state.etags = {};
+    for (const key of this.requestIds.keys())
+      if (key.startsWith(`${projectId}:`)) this.requestIds.delete(key);
+    for (const { node } of prNodes) this.rememberRequests(projectId, node);
   }
 
   private async incremental(
@@ -304,6 +309,7 @@ export class GithubSync {
       const linkable = pr.sessionId === null && sessionBranches.has(pr.headBranch);
       if (unsettled || linkable || pr.sessionId !== null || tick % 4 === 0) refresh.add(pr.number);
     }
+    const observed: GqlPullRequest[] = [];
     if (refresh.size > 0) {
       const fetched = await fetchPullRequests(this.deps.client, repo.owner, repo.repo, [
         ...refresh,
@@ -311,7 +317,23 @@ export class GithubSync {
       for (const { node, viewer } of fetched) {
         const prev = this.deps.store.pr(projectId, node.number);
         const next = this.prOf(projectId, node, prev);
-        events.push(...diffPr(prev, next, { importedBefore: state.baselineAt, viewer }));
+        // GitHub can remove and reassign the same login between two polls.
+        // Treat a changed request ID like an addition, even with an unchanged login list.
+        const prior = this.requestIds.get(`${projectId}:${node.number}`);
+        const renewed = new Set<string>();
+        for (const r of node.reviewRequests?.nodes ?? []) {
+          const login = r?.requestedReviewer?.login;
+          if (login && r?.id && prior?.has(login) && prior.get(login) !== r.id) renewed.add(login);
+        }
+        const before =
+          prev?.requestedReviewers && renewed.size
+            ? {
+                ...prev,
+                requestedReviewers: prev.requestedReviewers.filter((login) => !renewed.has(login)),
+              }
+            : prev;
+        events.push(...diffPr(before, next, { importedBefore: state.baselineAt, viewer }));
+        observed.push(node);
       }
     }
     await fillNewComments(this.deps, repo, events);
@@ -319,6 +341,18 @@ export class GithubSync {
     // No await between the check and the append: a repository change can't slip in between.
     if (stale()) return;
     if (fresh.length > 0) this.deps.events.append(fresh);
+    for (const node of observed) this.rememberRequests(projectId, node);
+  }
+
+  private rememberRequests(projectId: string, node: GqlPullRequest) {
+    const key = `${projectId}:${node.number}`;
+    const ids = new Map<string, string>();
+    for (const r of node.reviewRequests?.nodes ?? []) {
+      const login = r?.requestedReviewer?.login;
+      if (login && r?.id) ids.set(login, r.id);
+    }
+    if (ids.size && node.state === "OPEN") this.requestIds.set(key, ids);
+    else this.requestIds.delete(key);
   }
 
   private issueOf(projectId: string, raw: RestIssue): GithubIssue {

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { type RequestedPr, RequestedReview } from "../src/services/automations/requested-review";
+import {
+  type RequestedPr,
+  RequestedReview,
+  type ReviewFile,
+} from "../src/services/automations/requested-review";
 
 const head = "a".repeat(40);
 const base = "b".repeat(40);
@@ -23,9 +27,11 @@ function setup() {
     changedFiles: 1,
   };
   const loadPr = vi.fn(async () => current);
-  const compare = vi.fn(async () => [
-    { path: "src/file.ts", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-before\n+after" },
-  ]);
+  const compare = vi.fn(
+    async (): Promise<ReviewFile[]> => [
+      { path: "src/file.ts", additions: 1, deletions: 1, patch: "@@ -1 +1 @@\n-before\n+after" },
+    ],
+  );
   const assess = vi.fn(async (_project: string, _source: string) => JSON.stringify(verdict));
   const publish = vi.fn(async () => {});
   const alreadyReviewed = vi.fn(async () => false);
@@ -36,6 +42,7 @@ function setup() {
     owned,
     loadPr,
     compare,
+    loadPng: async (sha) => String(sha.number),
     assess,
     publish,
     alreadyReviewed,
@@ -44,6 +51,54 @@ function setup() {
 }
 
 describe("PR review requested", () => {
+  it("reviews 19 screen pairs and the manifest once, preserving a later blocker", async () => {
+    const { current, compare, assess, reviewer, publish } = setup();
+    const files: ReviewFile[] = [
+      {
+        path: "design/tools/figma/arquivo.json",
+        patch: "@@ -0,0 +1 @@\n+{}",
+        additions: 1,
+        deletions: 0,
+      },
+    ];
+    for (let i = 0; i < 19; i++) {
+      const path = `design/screens/s${i}`;
+      files.push(
+        {
+          path: `${path}.json`,
+          patch: `@@ -0,0 +1 @@\n+${"x".repeat(17000)}`,
+          additions: 1,
+          deletions: 0,
+        },
+        { path: `${path}.png`, patch: null, pngSha: head, additions: 0, deletions: 0 },
+      );
+    }
+    current.changedFiles = files.length;
+    compare.mockResolvedValue(files);
+    assess
+      .mockResolvedValueOnce(JSON.stringify(verdict))
+      .mockResolvedValueOnce(
+        JSON.stringify({ ...verdict, verdict: "request_changes", summary: "Incorrect label" }),
+      );
+    expect(await reviewer.request(pr, current.reviewers)).toBe("published");
+    expect(assess.mock.calls.flatMap(([, prompt]) => JSON.parse(prompt).screens)).toHaveLength(19);
+    expect(assess.mock.calls.every(([, prompt]) => prompt.length <= 60000)).toBe(true);
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenCalledWith(
+      pr,
+      base,
+      expect.objectContaining({
+        verdict: "request_changes",
+        summary: expect.stringContaining("Incorrect label"),
+      }),
+      false,
+    );
+    assess.mockResolvedValueOnce(JSON.stringify(verdict)).mockResolvedValueOnce("null");
+    expect(await reviewer.request(pr, current.reviewers)).toBe("no_verdict");
+    files[0] = { ...(files[0] as ReviewFile), path: "src/extra.ts" };
+    await expect(reviewer.request(pr, current.reviewers)).rejects.toThrow(/mixed/);
+    expect(publish).toHaveBeenCalledOnce();
+  });
   it("filters the requested reviewer, not the author, and folds case", async () => {
     const { reviewer, assess, publish } = setup();
     expect(await reviewer.request(pr, ["htgabriel-reviewer-alt"])).toBe("ignored");

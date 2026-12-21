@@ -387,6 +387,7 @@ export class FakeGithub {
       head: { nodes: [{ commit: { statusCheckRollup: rollup } }] },
       reviewRequests: {
         nodes: (pr.requestedReviewers ?? []).map((login) => ({
+          id: pr.requestId ?? login,
           requestedReviewer: { __typename: "User", login },
         })),
       },

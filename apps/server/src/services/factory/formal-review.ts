@@ -49,15 +49,7 @@ export async function hasFormalReview(
   return Boolean(await latestFormalReview(client, repo, number, sha, login, draftFeedback));
 }
 
-/** The caller has already pinned the verdict to this exact commit. */
-export async function submitFormalReview(
-  client: Octokit,
-  repo: Repo,
-  number: number,
-  sha: string,
-  verdict: ReviewVerdict,
-  options?: { requestedAtBase: string; draftFeedback?: boolean },
-): Promise<void> {
+export function checkApproval(verdict: ReviewVerdict) {
   if (
     verdict.verdict === "approve" &&
     (verdict.blockers !== undefined ||
@@ -69,6 +61,18 @@ export async function submitFormalReview(
   ) {
     throw new Error("Approval has unresolved blocking findings");
   }
+}
+
+/** The caller has already pinned the verdict to this exact commit. */
+export async function submitFormalReview(
+  client: Octokit,
+  repo: Repo,
+  number: number,
+  sha: string,
+  verdict: ReviewVerdict,
+  options?: { requestedAtBase: string; draftFeedback?: boolean },
+): Promise<void> {
+  checkApproval(verdict);
   const reviewer = process.env.CODEDEN_FORMAL_REVIEW_LOGIN?.trim().toLowerCase();
   if (!reviewer) throw new Error("Configure the expected GitHub reviewer login");
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("Missing exact reviewed GitHub commit");

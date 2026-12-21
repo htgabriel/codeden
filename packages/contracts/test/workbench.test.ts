@@ -117,7 +117,12 @@ describe("workbench contracts", () => {
       reason: "runner_exit",
       interruptedTurn: true,
     });
-    roundTrip(RunnerCommand, { name: "provider.oneShot", providerId: "claude", prompt: "hi" });
+    roundTrip(RunnerCommand, {
+      name: "provider.oneShot",
+      providerId: "claude",
+      prompt: "hi",
+      reviewPngs: ["YWJj"],
+    });
   });
 
   it("validates diffs, restores, results and terminal messages", () => {

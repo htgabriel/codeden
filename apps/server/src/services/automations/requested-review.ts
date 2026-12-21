@@ -1,7 +1,14 @@
 import { type RequestedReviewActivity, ReviewVerdict } from "@codeden/contracts";
 
+import { designBatches, mergeDesignReviews } from "./requested-review-design";
 export type RequestedPr = { projectId: string; number: number; head: string | null; url?: string };
-type File = { path: string; additions: number; deletions: number; patch: string | null };
+export type ReviewFile = {
+  pngSha?: string;
+  path: string;
+  additions: number;
+  deletions: number;
+  patch: string | null;
+};
 export type LiveReviewPr = {
   open: boolean;
   draft: boolean;
@@ -19,8 +26,9 @@ type ReviewDeps = {
   owned: (pr: RequestedPr) => boolean;
   allowLargeDiff?: (projectId: string) => boolean;
   loadPr: (pr: RequestedPr) => Promise<LiveReviewPr>;
-  compare: (pr: RequestedPr, base: string) => Promise<File[]>;
-  assess: (projectId: string, diff: string) => Promise<string | null>;
+  compare: (pr: RequestedPr, base: string) => Promise<ReviewFile[]>;
+  loadPng?: (pr: RequestedPr, sha: string) => Promise<string>;
+  assess: (projectId: string, diff: string, pngs?: string[]) => Promise<string | null>;
   publish: (pr: RequestedPr, base: string, verdict: ReviewVerdict, draft: boolean) => Promise<void>;
   alreadyReviewed: (pr: RequestedPr, login: string, draft: boolean) => Promise<boolean>;
 };
@@ -61,7 +69,7 @@ function eligible(current: LiveReviewPr, pr: RequestedPr, login: string): boolea
   );
 }
 
-function completePatch(file: File): boolean {
+function completePatch(file: ReviewFile): boolean {
   if (!file.patch?.startsWith("@@ ")) return false;
   const lines = file.patch.split("\n");
   return (
@@ -128,34 +136,68 @@ export class RequestedReview {
       started = true;
       mark("running");
       if (current.changedFiles < 1) throw new Error("The GitHub comparison has no changed files");
-      if (current.changedFiles > MAX_FILES)
-        throw new RequestedReviewLimitError(current.changedFiles, MAX_FILES, "files");
       const { base, draft } = current;
+      const tooMany = () => new RequestedReviewLimitError(current.changedFiles, MAX_FILES, "files");
+      if (current.changedFiles > 49) throw tooMany();
       const files = await this.deps.compare(pr, base);
-      if (files.length !== current.changedFiles || !files.every(completePatch))
-        throw new Error("The GitHub comparison did not return a complete diff");
-      const diff = JSON.stringify(files);
       const limit =
         this.deps.allowLargeDiff?.(pr.projectId) === true ? MAX_LARGE_DIFF_CHARS : MAX_DIFF_CHARS;
-      if (diff.length > limit)
-        throw new RequestedReviewLimitError(diff.length, limit, "serialized characters");
-      const raw = await this.deps.assess(pr.projectId, diff);
-      const text = raw?.trim() ?? "";
-      const json = /^```(?:json)?\r?\n([\s\S]*?)\r?\n```$/i.exec(text)?.[1]?.trim() ?? text;
-      if (!json || json === "null") {
-        mark("no_verdict");
-        return "no_verdict";
+      const visual = files.some((file) => file.pngSha);
+      if (!visual && current.changedFiles > MAX_FILES) throw tooMany();
+      if (
+        files.length !== current.changedFiles ||
+        !files.every((file) => (file.pngSha ? file.patch === null : completePatch(file)))
+      )
+        throw new Error("The GitHub comparison did not return a complete diff");
+      const batches = visual
+        ? designBatches(files, limit)
+        : [{ prompt: JSON.stringify(files), images: [] }];
+      const results: ReviewVerdict[] = [];
+      for (const batch of batches) {
+        if (batch.prompt.length > limit)
+          throw new RequestedReviewLimitError(batch.prompt.length, limit, "serialized characters");
+        if (results.length) {
+          const live = await this.deps.loadPr(pr);
+          if (
+            !eligible(live, pr, login) ||
+            live.base !== base ||
+            live.draft !== draft ||
+            this.deps.owned(pr)
+          ) {
+            mark("ignored");
+            return "ignored";
+          }
+        }
+        const pngs: string[] = [];
+        for (const image of batch.images) {
+          if (!this.deps.loadPng) throw new Error("Visual review unavailable");
+          pngs.push(await this.deps.loadPng(pr, image));
+        }
+        const raw = await this.deps.assess(
+          pr.projectId,
+          batch.prompt,
+          pngs.length ? pngs : undefined,
+        );
+        const text = raw?.trim() ?? "";
+        const json = /^```(?:json)?\r?\n([\s\S]*?)\r?\n```$/i.exec(text)?.[1]?.trim() ?? text;
+        if (!json || json === "null") {
+          mark("no_verdict");
+          return "no_verdict";
+        }
+        let verdict: ReviewVerdict;
+        try {
+          verdict = ReviewVerdict.parse(JSON.parse(json));
+        } catch {
+          throw new Error("The reviewer did not return a valid verdict");
+        }
+        if (verdict.blockers === "environment") {
+          mark("no_verdict");
+          return "no_verdict";
+        }
+        results.push(verdict);
       }
-      let verdict: ReviewVerdict;
-      try {
-        verdict = ReviewVerdict.parse(JSON.parse(json));
-      } catch {
-        throw new Error("The reviewer did not return a valid verdict");
-      }
-      if (verdict.blockers === "environment") {
-        mark("no_verdict");
-        return "no_verdict";
-      }
+      const verdict = visual ? mergeDesignReviews(results) : results[0];
+      if (!verdict) throw new Error("Missing review verdict");
       const latest = await this.deps.loadPr(pr);
       if (
         !eligible(latest, pr, login) ||

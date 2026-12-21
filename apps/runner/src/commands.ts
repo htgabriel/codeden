@@ -131,15 +131,22 @@ export async function executeCommand(core: RunnerCore, command: RunnerCommand): 
           `Provider ${command.providerId} has no utility model`,
         );
       }
+      if (command.reviewPngs && command.providerId !== "claude")
+        throw new CommandError("unsupported", "Visual review needs Claude");
       const model = command.model ?? utility.defaultModel;
       const text = await utility.runOneShot({
         prompt: command.prompt,
+        reviewPngs: command.reviewPngs,
         system: command.system,
         model,
         speed: command.speed,
         timeoutMs: command.timeoutMs,
       });
-      return { text, model };
+      return {
+        text,
+        model,
+        ...(command.reviewPngs ? { reviewedImages: command.reviewPngs.length } : {}),
+      };
     }
     case "provider.fork": {
       const adapter = registry.get(command.providerId);

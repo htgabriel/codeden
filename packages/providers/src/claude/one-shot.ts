@@ -3,7 +3,7 @@ import type { ResolvedCommand } from "../util/exec";
 import { explicitModel } from "../util/model";
 import { str } from "../util/text";
 import { type OneShotRequest, oneShotSignal, type UtilityModel } from "../utility";
-import { claudeEnv, executableOptions } from "./options";
+import { claudeEnv, executableOptions, toSdkUserMessage } from "./options";
 import { loadClaudeSdk } from "./sdk";
 
 /** Default utility model: the CLI's small-model alias. */
@@ -28,7 +28,19 @@ export class ClaudeUtilityModel implements UtilityModel {
     try {
       const { query } = await loadClaudeSdk();
       const q = query({
-        prompt: request.prompt,
+        prompt: request.reviewPngs
+          ? (async function* () {
+              yield toSdkUserMessage({
+                text: request.prompt,
+                attachments:
+                  request.reviewPngs?.map((data) => ({
+                    type: "image",
+                    mediaType: "image/png",
+                    source: { type: "base64", data },
+                  })) ?? [],
+              });
+            })()
+          : request.prompt,
         options: {
           ...executableOptions(exe),
           cwd: tmpdir(),

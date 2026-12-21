@@ -404,6 +404,7 @@ export function createServices(opts: ServicesOptions): AppServices {
       process.env.CODEDEN_REQUESTED_REVIEW_PR,
       process.env.CODEDEN_REQUESTED_REVIEW_REPOS,
       process.env.CODEDEN_REQUESTED_REVIEW_LARGE_DIFF_REPOS,
+      process.env.CODEDEN_REQUESTED_VISUAL_OPUS_REPOS,
     ),
     home: opts.paths.home,
     ...opts.automations,

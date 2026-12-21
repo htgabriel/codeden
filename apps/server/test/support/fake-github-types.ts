@@ -48,6 +48,7 @@ export interface FakeIssue {
     reviews: FakeReview[];
     /** Pending review requests (logins). */
     requestedReviewers?: string[];
+    requestId?: string;
     mergeable: "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
     /** Changed files (default: one modified `src/app.ts`), served 30 or `per_page` at a time. */
     files?: FakePrFile[];

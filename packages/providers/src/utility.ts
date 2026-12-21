@@ -1,6 +1,7 @@
 /** A one-shot request to the utility model (§7.4): no tools, no session, text in, text out. */
 export interface OneShotRequest {
   prompt: string;
+  reviewPngs?: string[];
   /** Provider model id; each provider picks a small default when omitted. */
   model?: string;
   speed?: import("@codeden/contracts").ModelSpeed;

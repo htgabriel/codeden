@@ -91,6 +91,7 @@ export interface OneShotPort {
     providerId: string,
     req: {
       prompt: string;
+      reviewPngs?: string[];
       system?: string;
       model?: string;
       speed?: import("@codeden/contracts").ModelSpeed;
@@ -103,23 +104,25 @@ export interface OneShotPort {
 
 export function runnerOneShot(runner: RunnerPort): OneShotPort {
   return {
-    oneShot: async (providerId, req) =>
-      (
-        await runner.request(
-          {
-            name: "provider.oneShot",
-            providerId,
-            ...req,
-            speed:
-              supportedSpeed(
-                runner.providers().find((p) => p.id === providerId),
-                req.model ?? null,
-                req.speed,
-              ) ?? undefined,
-          },
-          (req.timeoutMs ?? 60_000) + 5_000,
-        )
-      ).text,
+    oneShot: async (providerId, req) => {
+      const response = await runner.request(
+        {
+          name: "provider.oneShot",
+          providerId,
+          ...req,
+          speed:
+            supportedSpeed(
+              runner.providers().find((p) => p.id === providerId),
+              req.model ?? null,
+              req.speed,
+            ) ?? undefined,
+        },
+        (req.timeoutMs ?? 60_000) + 5_000,
+      );
+      if (req.reviewPngs && response.reviewedImages !== req.reviewPngs.length)
+        throw new Error("Runner did not confirm visual input");
+      return response.text;
+    },
     available: () => runner.providers().map((p) => p.id),
   };
 }

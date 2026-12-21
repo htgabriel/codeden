@@ -294,6 +294,13 @@ describe("github sync", () => {
     const own = env.events.slice(mark2).find((e) => e.type === "issue.commented");
     expect(own?.payload).toMatchObject({ comments: [{ fromCodeden: true }] });
     expect(types(mark2)).not.toContain("pr.review_requested");
+    env.gh.touch(2, (i) => {
+      if (i.pr) i.pr.requestId = "second";
+    });
+    await env.service.syncNow(P);
+    env.gh.touch(2, () => {});
+    await env.service.syncNow(P);
+    expect(types(mark2).filter((t) => t === "pr.review_requested")).toHaveLength(1);
   });
 
   it("picks up an issue the listing returns late, exactly once", async () => {

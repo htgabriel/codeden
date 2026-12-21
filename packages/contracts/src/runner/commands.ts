@@ -103,6 +103,8 @@ export const RunnerCommand = z.discriminatedUnion("name", [
   /** One tool-less utility-model call (§7.4) through a provider's `utilityModel()`. */
   z.object({
     name: z.literal("provider.oneShot"),
+    /** Ordered inline PNGs for tool-free visual contract review. */
+    reviewPngs: z.array(z.string().max(1_400_000).base64()).min(1).max(4).optional(),
     providerId: ProviderId,
     prompt: z.string().min(1),
     system: z.string().optional(),
@@ -456,7 +458,11 @@ export const RunnerCommandResults = {
     providers: z.array(ProviderInfo).optional(),
   }),
   "provider.models": ProjectModels,
-  "provider.oneShot": z.object({ text: z.string(), model: z.string() }),
+  "provider.oneShot": z.object({
+    text: z.string(),
+    model: z.string(),
+    reviewedImages: z.int().optional(),
+  }),
   "provider.fork": z.object({ resumeToken: z.string().min(1) }),
   ...ProviderHistoryCommandResults,
   "workspace.prepare": z.object({
