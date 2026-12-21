@@ -220,7 +220,13 @@ export async function releaseIssue(
   try {
     if (labelled) await ctx.github.unlabelIssue(projectId, issue.number, [FACTORY_HOLD_LABEL]);
   } catch (error) {
-    if (confirmed && item)
+    // DELETE may have succeeded even though the following GitHub read failed.
+    // Never discard an approved handoff merely because its outcome is unknown.
+    const live =
+      confirmed && ctx.github.liveIssue
+        ? await ctx.github.liveIssue(projectId, issue.number).catch(() => null)
+        : null;
+    if (confirmed && item && issueHeld(live))
       ctx.store.updateItem(item.id, (i) => ({ ...i, operationalRelease: undefined }), {
         touch: false,
       });

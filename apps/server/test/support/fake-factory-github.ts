@@ -172,6 +172,12 @@ export class FakeFactoryGithub implements FactoryGithub {
     return issue;
   }
 
+  async liveIssue(projectId: string, number: number) {
+    const issue = this.issue(projectId, number);
+    if (!issue) throw new Error("Missing live issue");
+    return issue;
+  }
+
   issue(_projectId: string, number: number): GithubIssue | null {
     return this.issues.find((i) => i.number === number) ?? null;
   }

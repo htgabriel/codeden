@@ -287,7 +287,7 @@ it("escalates once when a linked interruption cannot be released", async () => {
 });
 
 it("survives a failed label write and process exit after unlabel", async () => {
-  const { decide, current, issue, id, item } = await interrupt();
+  const { decide, current, issue, id } = await interrupt();
   const token = (await decide()).evidence;
   const unlabel = vi.spyOn(env.gh, "unlabelIssue").mockRejectedValueOnce(new Error("offline"));
   await expect(decide(token)).rejects.toThrow(/offline/);
@@ -295,14 +295,15 @@ it("survives a failed label write and process exit after unlabel", async () => {
   expect(current()?.operationalRelease).toBeUndefined();
   expect(issue.labels).toContain("factory:hold");
   unlabel.mockRestore();
-  const hold = env.factory.data.loop(id)?.holds[0];
-  const stop = current()?.stop;
-  if (!hold || !stop) throw new Error("missing stop");
-  env.factory.data.updateItem(item.id, (i) => ({
-    ...i,
-    operationalRelease: { hold, stop, mainSha: env.gh.main.sha },
-  }));
-  await env.gh.unlabelIssue(id, issue.number, ["factory:hold"]);
+  const remove = env.gh.unlabelIssue.bind(env.gh);
+  vi.spyOn(env.gh, "unlabelIssue").mockImplementationOnce(async (...args) => {
+    await remove(...args);
+    throw new Error("read after delete failed");
+  });
+  vi.spyOn(env.gh, "liveIssue").mockRejectedValueOnce(new Error("network unavailable"));
+  await expect(decide(token)).rejects.toThrow(/read after delete/);
+  expect(current()?.operationalRelease?.stop.by).toBe("pm");
+  expect(issue.labels).not.toContain("factory:hold");
   env.restart();
   await env.factory.tick(id);
   await env.factory.tick(id);
