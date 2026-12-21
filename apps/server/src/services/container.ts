@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { messageFrom, type Session } from "@codeden/contracts";
@@ -404,7 +405,7 @@ export function createServices(opts: ServicesOptions): AppServices {
       process.env.CODEDEN_REQUESTED_REVIEW_PR,
       process.env.CODEDEN_REQUESTED_REVIEW_REPOS,
       process.env.CODEDEN_REQUESTED_REVIEW_LARGE_DIFF_REPOS,
-      process.env.CODEDEN_REQUESTED_VISUAL_OPUS_REPOS,
+      visualReviewRepos(opts.paths.home),
     ),
     home: opts.paths.home,
     ...opts.automations,
@@ -674,4 +675,13 @@ function createUpdates(opts: ServicesOptions): Updates {
     host: opts.selfUpdate,
     registry: updateRegistry(),
   });
+}
+
+/** Local administrator opt-in only. Never take a provider override from a checkout. */
+function visualReviewRepos(home: string): string | undefined {
+  try {
+    return readFileSync(join(home, "visual-review-opus-repos.txt"), "utf8").trim();
+  } catch {
+    return undefined;
+  }
 }

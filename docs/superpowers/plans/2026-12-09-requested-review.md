@@ -18,3 +18,5 @@ limit and complete-patch checks still apply. A diff above either limit is logged
 and needs human review; no patch is omitted and no partial verdict is published.
 
 Factory visibility: display running and recent outcomes as read-only activity, outside the merge pipeline. A manually requested draft is reviewed on the exact commit and receives comment-only feedback, never approval. Once ready, a new request can receive a formal review. An existing factory item retains ownership to avoid a second reviewer.
+
+For paired JSON and new PNG screen exports, the administrator can opt an enrolled repository into Claude Opus for visual review only. Put exact comma-separated owner/repository names in the CodeDen home file `visual-review-opus-repos.txt`. This leaves the project's regular reviewer unchanged. The ordinary repository allowlists still apply. Each batch contains up to four images and stays within the repository text limit. A missing or invalid result stops publication. During continuous sync a new GitHub request ID for the same login counts as a new request. The first poll after restart only establishes the ID baseline for pending assignments.
